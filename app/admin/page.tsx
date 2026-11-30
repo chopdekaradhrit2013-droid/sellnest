@@ -27,6 +27,7 @@ import { formatINR } from "@/lib/utils";
 
 export default function AdminOverviewPage() {
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [stats, setStats] = useState<AdminOverviewStats | null>(null);
   const [recentSellers, setRecentSellers] = useState<SellerAdminView[]>([]);
   const [recentRequests, setRecentRequests] = useState<SubscriptionUpgradeRequest[]>([]);
@@ -39,17 +40,21 @@ export default function AdminOverviewPage() {
   const fetchOverviewData = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const res = await fetch("/api/admin/overview");
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json();
+      if (res.ok && data.stats) {
         setStats(data.stats);
         setRecentSellers(data.recentSellers || []);
         setRecentRequests(data.recentRequests || []);
         setRecentActivity(data.recentActivity || []);
         setChartData(data.chartData || []);
+      } else {
+        setLoadError(data.error || "Failed to load platform overview metrics.");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to load admin overview:", err);
+      setLoadError(err?.message || "Network error loading platform overview.");
     } finally {
       setLoading(false);
     }
@@ -59,13 +64,30 @@ export default function AdminOverviewPage() {
     fetchOverviewData();
   }, []);
 
-  if (loading || !stats) {
+  if (loading) {
     return (
       <div className="py-24 flex flex-col items-center justify-center">
         <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-3" />
         <p className="text-xs font-semibold text-charcoal-500">
           Aggregating real-time platform metrics...
         </p>
+      </div>
+    );
+  }
+
+  if (loadError || !stats) {
+    return (
+      <div className="py-20 flex flex-col items-center justify-center text-center space-y-3">
+        <AlertTriangle className="w-10 h-10 text-rose-500" />
+        <h2 className="text-lg font-bold text-charcoal-900">Unable to load Overview</h2>
+        <p className="text-xs text-charcoal-500 max-w-md">{loadError || "Please try again."}</p>
+        <button
+          onClick={fetchOverviewData}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-charcoal-900 text-white text-xs font-bold hover:bg-black"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Retry
+        </button>
       </div>
     );
   }

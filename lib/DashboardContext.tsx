@@ -5,7 +5,7 @@ import { Store, UserProfile } from "./types";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getSellerStore, getStoreSubscription } from "./dashboardService";
-import { StoreSubscription, PlanConfig, getPlanConfig, PLANS } from "@/lib/plans";
+import { StoreSubscription, PlanConfig, getPlanConfig } from "@/lib/plans";
 
 export interface DashboardNotificationItem {
   id: string;
@@ -136,6 +136,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
                 } (₹${newOrder.total_amount}).`,
                 time: "Just now",
                 read: false,
+                type: "order.new",
+                link: "/dashboard/orders",
+                created_at: new Date().toISOString(),
               },
               ...prev,
             ]);
@@ -163,6 +166,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
                   } (₹${latest.total_amount}).`,
                   time: "Just now",
                   read: false,
+                  type: "order.new",
+                  link: "/dashboard/orders",
+                  created_at: new Date().toISOString(),
                 },
                 ...prev,
               ]);
@@ -182,7 +188,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     try {
       if (!isSupabaseConfigured()) {
         const dummyUser: UserProfile = {
-          id: "seller-local-1",
+          id: "seller-1",
           full_name: "Artisan Seller",
           username: "thebutterroom",
           email: "maker@thebutterroom.in",
@@ -231,8 +237,24 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
       // Fetch subscription
       if (userStore?.id) {
-        const sub = await getStoreSubscription(userStore.id, authUser.id);
-        setSubscription(sub);
+        try {
+          const res = await fetch(`/api/subscriptions/current?storeId=${encodeURIComponent(userStore.id)}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.subscription) {
+              setSubscription(data.subscription);
+            } else {
+              const sub = await getStoreSubscription(userStore.id, authUser.id);
+              setSubscription(sub);
+            }
+          } else {
+            const sub = await getStoreSubscription(userStore.id, authUser.id);
+            setSubscription(sub);
+          }
+        } catch {
+          const sub = await getStoreSubscription(userStore.id, authUser.id);
+          setSubscription(sub);
+        }
       }
     } catch (err) {
       console.error("Dashboard context load error:", err);
@@ -243,6 +265,16 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const fetchSubscriptionOnly = async () => {
     if (store?.id) {
+      try {
+        const res = await fetch(`/api/subscriptions/current?storeId=${encodeURIComponent(store.id)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.subscription) {
+            setSubscription(data.subscription);
+            return;
+          }
+        }
+      } catch {}
       const sub = await getStoreSubscription(store.id, user?.id || "seller-1");
       setSubscription(sub);
     }

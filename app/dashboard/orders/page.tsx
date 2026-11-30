@@ -4,38 +4,33 @@ import React, { useState, useEffect, useMemo } from "react";
 import {
   ShoppingBag,
   Search,
-  Filter,
-  CheckCircle2,
   Clock,
   MessageCircle,
   Phone,
   MapPin,
-  ChevronDown,
   Loader2,
   Plus,
   X,
-  ExternalLink,
   Eye,
-  Package,
   Calendar,
   AlertCircle,
   RefreshCw,
   Printer,
   FileText,
   Gift,
-  Heart,
-  QrCode,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
 import { getStoreOrders, updateOrderStatus, createOrder } from "@/lib/dashboardService";
 import { Order, OrderStatus } from "@/lib/types";
 import { formatINR, getWhatsAppUrl } from "@/lib/utils";
+import { PAYMENT_CONFIG } from "@/lib/paymentConfig";
 
 export default function OrdersPage() {
-  const { store, loading: storeLoading } = useDashboard();
+  const { store, loading: storeLoading, searchQuery: globalSearchQuery } = useDashboard();
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [statusTab, setStatusTab] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -57,13 +52,17 @@ export default function OrdersPage() {
   const [creatingOrder, setCreatingOrder] = useState(false);
 
   const loadOrders = async () => {
-    if (!store?.id) return;
+    if (!store?.id) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await getStoreOrders(store.id);
       setOrders(data);
     } catch (e) {
       console.error("Failed to load orders:", e);
+      setOrderError("Failed to load orders. Please refresh.");
     } finally {
       setLoading(false);
     }
@@ -72,10 +71,13 @@ export default function OrdersPage() {
   useEffect(() => {
     if (store?.id) {
       loadOrders();
+    } else if (!storeLoading) {
+      setLoading(false);
     }
-  }, [store?.id]);
+  }, [store?.id, storeLoading]);
 
   const handleStatusChange = async (orderId: string, newStatus: OrderStatus) => {
+    setOrderError(null);
     // Optimistic UI update
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
@@ -85,9 +87,14 @@ export default function OrdersPage() {
     }
 
     try {
-      await updateOrderStatus(orderId, newStatus);
-    } catch (e) {
+      const { error } = await updateOrderStatus(orderId, newStatus);
+      if (error) {
+        setOrderError(error);
+        await loadOrders();
+      }
+    } catch (e: any) {
       console.error("Status update error:", e);
+      setOrderError(e?.message || "Failed to update order status.");
       await loadOrders(); // Rollback if failed
     }
   };
@@ -96,10 +103,16 @@ export default function OrdersPage() {
     e.preventDefault();
     if (!store?.id) return;
 
+    const total = parseFloat(orderAmount);
+    if (isNaN(total) || total <= 0) {
+      setOrderError("Order amount must be greater than ₹0.");
+      return;
+    }
+
+    setOrderError(null);
     setCreatingOrder(true);
     try {
-      const total = parseFloat(orderAmount) || 500;
-      await createOrder(
+      const { error } = await createOrder(
         store.id,
         {
           order_code: `SN-${Math.floor(100000 + Math.random() * 900000)}`,
@@ -123,28 +136,33 @@ export default function OrdersPage() {
           },
         ]
       );
+      if (error) {
+        setOrderError(error);
+        return;
+      }
       setIsTestOrderModalOpen(false);
       await loadOrders();
-    } catch (e) {
+    } catch (e: any) {
       console.error("Failed to create test order:", e);
+      setOrderError(e?.message || "Failed to create test order.");
     } finally {
       setCreatingOrder(false);
     }
   };
 
   const filteredOrders = useMemo(() => {
+    const q = (searchQuery || globalSearchQuery).toLowerCase().trim();
     return orders.filter((ord) => {
       const matchesStatus = statusTab === "all" || ord.status === statusTab;
-      const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
         ord.customer_name.toLowerCase().includes(q) ||
-        (ord.customer_phone && ord.customer_phone.includes(q)) ||
+        (ord.customer_phone && ord.customer_phone.toLowerCase().includes(q)) ||
         (ord.order_code && ord.order_code.toLowerCase().includes(q)) ||
         (ord.order_number && ord.order_number.toString().includes(q));
       return matchesStatus && matchesSearch;
     });
-  }, [orders, statusTab, searchQuery]);
+  }, [orders, statusTab, searchQuery, globalSearchQuery]);
 
   const counts = useMemo(() => {
     return {
@@ -166,10 +184,36 @@ export default function OrdersPage() {
     );
   }
 
+  if (!store) {
+    return (
+      <div className="py-20 text-center space-y-2">
+        <p className="text-sm font-bold text-charcoal-900">Store not found.</p>
+        <p className="text-xs text-charcoal-500">Please sign in or configure your store first.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
+      {orderError && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span className="font-semibold">{orderError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOrderError(null)}
+            className="text-rose-500 hover:text-rose-700 font-bold px-1.5"
+            aria-label="Dismiss error"
+          >
+            &times;
+          </button>
+        </div>
+      )}
+
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200 print:hidden">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-charcoal-950 tracking-tight">
@@ -188,7 +232,7 @@ export default function OrdersPage() {
           <button
             type="button"
             onClick={loadOrders}
-            className="p-2.5 bg-white hover:bg-stone-50 border border-stone-200 text-charcoal-700 rounded-xl transition-colors shadow-xs"
+            className="p-2.5 bg-white hover:bg-stone-50 border border-stone-200 text-charcoal-700 rounded-xl transition-colors shadow-sm"
             title="Refresh orders"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -206,9 +250,9 @@ export default function OrdersPage() {
       </div>
 
       {/* Status Tabs and Search */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 print:hidden">
         {/* Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 text-xs font-semibold scrollbar-none">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 text-xs font-semibold">
           {[
             { id: "all", label: "All Orders", count: counts.all },
             { id: "pending", label: "Pending", count: counts.pending },
@@ -223,13 +267,13 @@ export default function OrdersPage() {
               onClick={() => setStatusTab(tab.id)}
               className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 whitespace-nowrap text-xs ${
                 statusTab === tab.id
-                  ? "bg-charcoal-900 text-white shadow-xs font-bold"
+                  ? "bg-charcoal-900 text-white shadow-sm font-bold"
                   : "bg-white text-charcoal-700 hover:bg-stone-100 border border-stone-200"
               }`}
             >
               <span>{tab.label}</span>
               <span
-                className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
                   statusTab === tab.id ? "bg-white/20 text-white" : "bg-stone-100 text-charcoal-600"
                 }`}
               >
@@ -247,14 +291,14 @@ export default function OrdersPage() {
             placeholder="Search by customer, phone, code..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs text-charcoal-900 placeholder:text-stone-400 focus:outline-none focus:border-purple-600 shadow-xs"
+            className="w-full bg-white pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs text-charcoal-900 placeholder:text-stone-400 focus:outline-none focus:border-purple-600 shadow-sm"
           />
         </div>
       </div>
 
       {/* Orders List */}
       {filteredOrders.length === 0 ? (
-        <div className="p-12 text-center rounded-3xl bg-white border border-stone-200/90 shadow-card">
+        <div className="p-12 text-center rounded-3xl bg-white border border-stone-200/90 shadow-card print:hidden">
           <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 mx-auto flex items-center justify-center mb-3">
             <ShoppingBag className="w-6 h-6" />
           </div>
@@ -267,14 +311,14 @@ export default function OrdersPage() {
           <button
             type="button"
             onClick={() => setIsTestOrderModalOpen(true)}
-            className="inline-flex items-center gap-1.5 bg-charcoal-900 hover:bg-black text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs transition-all"
+            className="inline-flex items-center gap-1.5 bg-charcoal-900 hover:bg-black text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-sm transition-all"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Create a Test Order</span>
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-4 print:hidden">
           {filteredOrders.map((ord) => {
             const cleanPhone = ord.customer_phone?.replace(/[^0-9]/g, "");
             const displayCode = ord.order_code || (ord.order_number ? `SN-${ord.order_number}` : ord.id.slice(0, 8));
@@ -411,7 +455,7 @@ export default function OrdersPage() {
                       <button
                         type="button"
                         onClick={() => setReceiptOrder(ord)}
-                        className="px-2.5 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors flex items-center gap-1 shadow-2xs"
+                        className="px-2.5 py-1.5 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors flex items-center gap-1 shadow-sm"
                         title="Print / Share Order Bill"
                       >
                         <FileText className="w-3.5 h-3.5 text-stone-500" />
@@ -450,9 +494,9 @@ export default function OrdersPage() {
                         {ord.dietary_preference}
                       </span>
                     )}
-                    {ord.discount_amount && ord.discount_amount > 0 && (
+                    {Boolean(ord.discount_amount && ord.discount_amount > 0) && (
                       <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-md font-semibold text-[10px]">
-                        Coupon: {ord.promo_code || "DISCOUNT"} (-{formatINR(ord.discount_amount)})
+                        Coupon: {ord.promo_code || "DISCOUNT"} (-{formatINR(ord.discount_amount!)})
                       </span>
                     )}
                   </div>
@@ -472,9 +516,9 @@ export default function OrdersPage() {
 
       {/* ORDER DETAILS MODAL */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
           <div
-            className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             onClick={() => setSelectedOrder(null)}
           />
           <div className="relative bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 space-y-5 animate-in fade-in zoom-in-95">
@@ -614,9 +658,11 @@ export default function OrdersPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setReceiptOrder(selectedOrder);
+                  const target = selectedOrder;
+                  setSelectedOrder(null);
+                  setReceiptOrder(target);
                 }}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-charcoal-800 font-semibold text-xs bg-stone-100 hover:bg-stone-200 transition-colors shadow-2xs"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-charcoal-800 font-semibold text-xs bg-stone-100 hover:bg-stone-200 transition-colors shadow-sm"
               >
                 <FileText className="w-4 h-4 text-stone-600" />
                 <span>View &amp; Print Order Receipt / Bill</span>
@@ -630,7 +676,7 @@ export default function OrdersPage() {
                   )}
                   target="_blank"
                   rel="noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-white font-semibold text-xs bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-xs"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-white font-semibold text-xs bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Message Customer on WhatsApp</span>
@@ -643,7 +689,7 @@ export default function OrdersPage() {
 
       {/* PRINTABLE RECEIPT / BILL GENERATOR MODAL */}
       {receiptOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm print:static print:inset-auto print:bg-white print:p-0">
           <div className="relative bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-6 animate-in fade-in zoom-in-95 print:p-0 print:border-none print:shadow-none">
             {/* Header / Brand */}
             <div className="flex items-start justify-between border-b-2 border-dashed border-stone-200 pb-4">
@@ -749,10 +795,10 @@ export default function OrdersPage() {
                   <span>Subtotal</span>
                   <span className="font-semibold">{formatINR(receiptOrder.subtotal_amount || receiptOrder.total_amount)}</span>
                 </div>
-                {receiptOrder.discount_amount && receiptOrder.discount_amount > 0 && (
+                {Boolean(receiptOrder.discount_amount && receiptOrder.discount_amount > 0) && (
                   <div className="flex justify-between text-emerald-700 font-semibold">
                     <span>Coupon Discount ({receiptOrder.promo_code || "COUPON"})</span>
-                    <span>-{formatINR(receiptOrder.discount_amount)}</span>
+                    <span>-{formatINR(receiptOrder.discount_amount!)}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-stone-600">
@@ -772,7 +818,7 @@ export default function OrdersPage() {
             <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200/80 flex items-center gap-4">
               <img
                 src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(
-                  `upi://pay?pa=thebutterroom@okhdfcbank&pn=${encodeURIComponent(store?.name || "SellNest Maker")}&am=${receiptOrder.total_amount}&cu=INR`
+                  `upi://pay?pa=${PAYMENT_CONFIG.upiId}&pn=${encodeURIComponent(store?.name || "SellNest Maker")}&am=${receiptOrder.total_amount}&cu=INR`
                 )}`}
                 alt="Store Payment QR"
                 className="w-16 h-16 rounded-lg bg-white border border-stone-200 p-1 shrink-0"
@@ -789,7 +835,7 @@ export default function OrdersPage() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="w-full sm:flex-1 py-3 px-4 rounded-xl bg-charcoal-900 hover:bg-black text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                className="w-full sm:flex-1 py-3 px-4 rounded-xl bg-charcoal-900 hover:bg-black text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Print Bill / Save PDF</span>
@@ -803,7 +849,7 @@ export default function OrdersPage() {
                   )}
                   target="_blank"
                   rel="noreferrer"
-                  className="w-full sm:flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                  className="w-full sm:flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Send Bill on WhatsApp</span>
@@ -816,9 +862,9 @@ export default function OrdersPage() {
 
       {/* CREATE / LOG TEST ORDER MODAL */}
       {isTestOrderModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
           <div
-            className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             onClick={() => setIsTestOrderModalOpen(false)}
           />
           <div className="relative bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
@@ -911,8 +957,19 @@ export default function OrdersPage() {
                 <input
                   type="number"
                   required
+                  min={1}
                   value={orderAmount}
                   onChange={(e) => setOrderAmount(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-charcoal-700 mb-1">Delivery Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={custNotes}
+                  onChange={(e) => setCustNotes(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-stone-200"
                 />
               </div>
@@ -920,7 +977,7 @@ export default function OrdersPage() {
               <button
                 type="submit"
                 disabled={creatingOrder}
-                className="w-full py-3 px-4 rounded-xl text-white font-semibold text-xs bg-purple-700 hover:bg-purple-800 transition-colors shadow-xs"
+                className="w-full py-3 px-4 rounded-xl text-white font-semibold text-xs bg-purple-700 hover:bg-purple-800 transition-colors shadow-sm"
               >
                 {creatingOrder ? "Recording Order..." : "Create Test Order"}
               </button>

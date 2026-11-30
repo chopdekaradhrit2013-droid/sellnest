@@ -1,5 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  themeColor: "#7E22CE",
+};
 
 export const metadata: Metadata = {
   title: "SellNest — Your business. Your own little corner of the internet.",
@@ -17,7 +21,6 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "SellNest" }],
   manifest: "/manifest.webmanifest",
-  themeColor: "#7E22CE",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

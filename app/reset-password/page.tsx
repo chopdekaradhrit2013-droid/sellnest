@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Lock,
   Eye,
@@ -11,26 +10,74 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  ShieldCheck,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export default function ResetPasswordPage() {
-  const router = useRouter();
-
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [hasValidSession, setHasValidSession] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+
+  useEffect(() => {
+    async function verifySession() {
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const urlError = params.get("error_description") || params.get("error");
+        if (urlError) {
+          setErrorMessage(urlError);
+          setHasValidSession(false);
+          setCheckingSession(false);
+          return;
+        }
+      }
+
+      if (!isSupabaseConfigured()) {
+        setErrorMessage("Authentication service is not configured.");
+        setHasValidSession(false);
+        setCheckingSession(false);
+        return;
+      }
+
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (session) {
+          setHasValidSession(true);
+        } else {
+          setHasValidSession(false);
+          setErrorMessage(
+            "Your password reset session is missing or expired. Please request a new reset link."
+          );
+        }
+      } catch {
+        setHasValidSession(false);
+        setErrorMessage("Unable to verify reset session. Please request a new link.");
+      } finally {
+        setCheckingSession(false);
+      }
+    }
+
+    verifySession();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    if (!hasValidSession || !isSupabaseConfigured()) {
+      setErrorMessage("Invalid or expired password reset session.");
+      return;
+    }
 
     if (password.length < 8) {
       setErrorMessage("Password must be at least 8 characters long.");
@@ -39,11 +86,6 @@ export default function ResetPasswordPage() {
 
     if (password !== confirmPassword) {
       setErrorMessage("Passwords do not match.");
-      return;
-    }
-
-    if (!isSupabaseConfigured()) {
-      setIsSuccess(true);
       return;
     }
 
@@ -98,7 +140,22 @@ export default function ResetPasswordPage() {
             </div>
           )}
 
-          {!isSuccess ? (
+          {checkingSession ? (
+            <div className="py-10 flex flex-col items-center justify-center gap-3 text-charcoal-500 text-xs">
+              <Loader2 className="w-6 h-6 text-purple-600 animate-spin" />
+              <span>Verifying reset link...</span>
+            </div>
+          ) : !hasValidSession ? (
+            <div className="text-center py-2 space-y-4">
+              <Link
+                href="/forgot-password"
+                className="w-full inline-flex items-center justify-center gap-2 bg-charcoal-900 hover:bg-black text-white font-semibold text-sm py-3 px-5 rounded-xl shadow-sm transition-all"
+              >
+                <span>Request New Reset Link</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          ) : !isSuccess ? (
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* New Password */}
               <div>
@@ -123,6 +180,7 @@ export default function ResetPasswordPage() {
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-charcoal-400 hover:text-charcoal-700"
                     tabIndex={-1}
+                    aria-label={showPassword ? "Hide new password" : "Show new password"}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -151,6 +209,7 @@ export default function ResetPasswordPage() {
                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                     className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-charcoal-400 hover:text-charcoal-700"
                     tabIndex={-1}
+                    aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
                   >
                     {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -207,4 +266,3 @@ export default function ResetPasswordPage() {
     </div>
   );
 }
-

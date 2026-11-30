@@ -1,23 +1,41 @@
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { Store, Product, Order, OrderItem, Customer, DashboardStats } from "./types";
+import { Store, Product, Order, Customer, DashboardStats } from "./types";
 import {
   PlanId,
   StoreSubscription,
   BillingInvoice,
   SubscriptionUpgradeRequest,
-  PLANS,
   getPlanConfig,
   canAddProduct,
+  canUseTheme,
+  canUseComponent,
 } from "./plans";
-import { notifyUpgradeReviewed, notifyOrderStatusChanged, notifyNewOrder } from "./notificationService";
+import { TRENDING_21ST_COMPONENTS } from "./trendingComponents21st";
+import { notifyUpgradeReviewed, notifyOrderStatusChanged } from "./notificationService";
+import { escapeSqlLike, sanitizeExternalUrl } from "./utils";
+import {
+  getRegisteredServerSupabaseClient,
+  readServerJsonFile,
+  writeServerJsonFile,
+} from "./runtimeBridge";
+
+async function getSupabaseClient() {
+  if (typeof window === "undefined") {
+    const serverClient = await getRegisteredServerSupabaseClient();
+    if (serverClient) return serverClient;
+  }
+  return createClient();
+}
 
 // LocalStorage keys for fallback mode
 const STORAGE_STORE = "sellnest_local_store";
 const STORAGE_PRODUCTS = "sellnest_local_products";
+const STORAGE_PRODUCTS_INIT = "sellnest_local_products_initialized";
 const STORAGE_ORDERS = "sellnest_local_orders";
 const STORAGE_CUSTOMERS = "sellnest_local_customers";
 const STORAGE_SUBSCRIPTION = "sellnest_local_subscription";
+const STORAGE_SUBSCRIPTIONS_MAP = "sellnest_local_subscriptions_map";
 const STORAGE_INVOICES = "sellnest_local_invoices";
 const STORAGE_UPGRADE_REQUESTS = "sellnest_local_upgrade_requests";
 
@@ -107,10 +125,22 @@ export const STARTER_SAMPLE_PRODUCTS: Product[] = [
 
 function getLocalData<T>(key: string, defaultValue: T): T {
   if (typeof window === "undefined") {
+    // Safe server-side disk persistence fallback - read disk first so multi-request updates stay fresh
+    const diskData = readServerJsonFile<T>(key);
+    if (diskData !== undefined) {
+      serverDataCache[key] = diskData;
+      return diskData;
+    }
+
     if (serverDataCache[key] !== undefined) {
       return serverDataCache[key];
     }
+
     if (key === STORAGE_PRODUCTS) {
+      if (serverDataCache[STORAGE_PRODUCTS_INIT]) {
+        return [] as any;
+      }
+      serverDataCache[STORAGE_PRODUCTS_INIT] = true;
       serverDataCache[key] = [...STARTER_SAMPLE_PRODUCTS];
       return serverDataCache[key];
     }
@@ -118,10 +148,14 @@ function getLocalData<T>(key: string, defaultValue: T): T {
   }
   try {
     const item = localStorage.getItem(key);
-    if (item) {
+    if (item !== null) {
       return JSON.parse(item);
     }
     if (key === STORAGE_PRODUCTS) {
+      if (localStorage.getItem(STORAGE_PRODUCTS_INIT) === "true") {
+        return [] as any;
+      }
+      localStorage.setItem(STORAGE_PRODUCTS_INIT, "true");
       localStorage.setItem(key, JSON.stringify(STARTER_SAMPLE_PRODUCTS));
       return STARTER_SAMPLE_PRODUCTS as any;
     }
@@ -134,10 +168,17 @@ function getLocalData<T>(key: string, defaultValue: T): T {
 function setLocalData<T>(key: string, value: T): void {
   if (typeof window === "undefined") {
     serverDataCache[key] = value;
+    if (key === STORAGE_PRODUCTS) {
+      serverDataCache[STORAGE_PRODUCTS_INIT] = true;
+    }
+    writeServerJsonFile(key, value);
     return;
   }
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    if (key === STORAGE_PRODUCTS) {
+      localStorage.setItem(STORAGE_PRODUCTS_INIT, "true");
+    }
   } catch (err) {
     console.error("LocalStorage write error:", err);
   }
@@ -174,11 +215,11 @@ export async function getSellerStore(sellerId: string, userMetadata?: any): Prom
     return localStore;
   }
 
-  const supabase = createClient();
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sellerId);
-  
+  const supabase = await getSupabaseClient();
+  const sellerIsUuid = isUuid(sellerId);
+
   let store: any = null;
-  if (isUuid) {
+  if (sellerIsUuid) {
     const { data } = await supabase
       .from("stores")
       .select("*")
@@ -189,7 +230,7 @@ export async function getSellerStore(sellerId: string, userMetadata?: any): Prom
     const { data } = await supabase
       .from("stores")
       .select("*")
-      .ilike("slug", sellerId)
+      .ilike("slug", escapeSqlLike(sellerId))
       .maybeSingle();
     store = data;
   }
@@ -198,7 +239,7 @@ export async function getSellerStore(sellerId: string, userMetadata?: any): Prom
     return store as Store;
   }
 
-  if (userMetadata?.username) {
+  if (userMetadata?.username && sellerIsUuid) {
     // Auto-create default store if not exists
     const newStore: Partial<Store> = {
       seller_id: sellerId,
@@ -207,7 +248,7 @@ export async function getSellerStore(sellerId: string, userMetadata?: any): Prom
       description: `Welcome to ${userMetadata.full_name || "My Store"} on SellNest.`,
       email: userMetadata.email,
       whatsapp_number: userMetadata.whatsapp_number || "",
-      theme: "lavender",
+      theme: "modern",
       accent_color: "#7C3AED",
       currency: "INR",
       is_published: true,
@@ -224,8 +265,8 @@ export async function getSellerStore(sellerId: string, userMetadata?: any): Prom
     }
   }
 
-  // Graceful fallback for demo or test store
-  if (sellerId === "seller-1" || sellerId === "demo-store-1" || !store) {
+  // Graceful fallback only for explicit demo/test identifiers
+  if (sellerId === "seller-1" || sellerId === "demo-store-1" || sellerId === "thebutterroom") {
     let localStore = getLocalData<Store | null>(STORAGE_STORE, null);
     if (!localStore) {
       localStore = {
@@ -256,19 +297,63 @@ export async function getSellerStore(sellerId: string, userMetadata?: any): Prom
   return null;
 }
 
+function enforcePlanOnStoreUpdates(
+  planId: PlanId,
+  updates: Partial<Store>
+): Partial<Store> {
+  const plan = getPlanConfig(planId);
+  const sanitized: Partial<Store> = { ...updates };
+
+  if (sanitized.theme && !canUseTheme(plan.id, sanitized.theme)) {
+    sanitized.theme = "modern";
+  }
+
+  if (!plan.limits.customBranding) {
+    if (sanitized.accent_color !== undefined) sanitized.accent_color = "#7C3AED";
+    if (sanitized.secondary_color !== undefined) sanitized.secondary_color = "#4F46E5";
+    if (sanitized.font_family !== undefined) sanitized.font_family = "sans";
+  }
+
+  if (sanitized.selected_hero && sanitized.selected_hero !== "default") {
+    const heroComp = TRENDING_21ST_COMPONENTS.find((c) => c.id === sanitized.selected_hero);
+    if (!heroComp || !canUseComponent(plan.id, heroComp.requiredPlan)) {
+      sanitized.selected_hero = "default";
+    }
+  }
+
+  if (Array.isArray(sanitized.installed_components)) {
+    sanitized.installed_components = sanitized.installed_components.filter((id) => {
+      const comp = TRENDING_21ST_COMPONENTS.find((c) => c.id === id);
+      return comp ? canUseComponent(plan.id, comp.requiredPlan) : false;
+    });
+  }
+
+  if (sanitized.draft_settings && typeof sanitized.draft_settings === "object") {
+    sanitized.draft_settings = enforcePlanOnStoreUpdates(
+      plan.id,
+      sanitized.draft_settings as Partial<Store>
+    ) as any;
+  }
+
+  return sanitized;
+}
+
 export async function updateStore(storeId: string, updates: Partial<Store>): Promise<{ data: Store | null; error: string | null }> {
-  if (!isSupabaseConfigured()) {
+  const sub = await getStoreSubscription(storeId);
+  const safeUpdates = enforcePlanOnStoreUpdates(sub.plan_id, updates);
+
+  if (!isSupabaseConfigured() || !isUuid(storeId)) {
     const current = getLocalData<Store | null>(STORAGE_STORE, null);
     if (!current) return { data: null, error: "Store not found" };
-    const updated = { ...current, ...updates, updated_at: new Date().toISOString() };
+    const updated = { ...current, ...safeUpdates, updated_at: new Date().toISOString() };
     setLocalData(STORAGE_STORE, updated);
     return { data: updated, error: null };
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from("stores")
-    .update({ ...updates, updated_at: new Date().toISOString() })
+    .update({ ...safeUpdates, updated_at: new Date().toISOString() })
     .eq("id", storeId)
     .select()
     .single();
@@ -295,6 +380,7 @@ export async function publishStore(
 ): Promise<{ data: Store | null; error: string | null }> {
   const updates: Partial<Store> = {
     is_published: true,
+    draft_settings: null,
   };
 
   if (applyDraft) {
@@ -373,11 +459,11 @@ export async function getStoreBySlug(
     return { store: localStore };
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from("stores")
     .select("*")
-    .ilike("slug", cleanSlug)
+    .ilike("slug", escapeSqlLike(cleanSlug))
     .maybeSingle();
 
   if (error || !data) {
@@ -406,6 +492,17 @@ export async function getStoreBySlug(
         };
         setLocalData(STORAGE_STORE, localStore);
       }
+      if (!localStore.is_published && !previewDraft) {
+        return { store: localStore, isUnpublished: true };
+      }
+      if (previewDraft && localStore.draft_settings) {
+        return {
+          store: {
+            ...localStore,
+            ...localStore.draft_settings,
+          },
+        };
+      }
       return { store: localStore };
     }
     return { store: null };
@@ -433,15 +530,13 @@ export async function getProductById(
   productId: string,
   storeId?: string
 ): Promise<Product | null> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !isUuid(productId)) {
     const prods = getLocalData<Product[]>(STORAGE_PRODUCTS, []);
     const found = prods.find((p) => p.id === productId);
-    if (found) return found;
-    // Fallback if not found in list, search default starter items
-    return null;
+    return found || null;
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   let query = supabase.from("products").select("*").eq("id", productId);
   if (storeId) {
     query = query.eq("store_id", storeId);
@@ -449,8 +544,7 @@ export async function getProductById(
 
   const { data, error } = await query.maybeSingle();
   if (error || !data) {
-    const prods = getLocalData<Product[]>(STORAGE_PRODUCTS, STARTER_SAMPLE_PRODUCTS);
-    return prods.find((p) => p.id === productId) || null;
+    return null;
   }
   return data as Product;
 }
@@ -461,24 +555,17 @@ export async function getProductById(
 
 export async function getStoreProducts(storeId: string): Promise<Product[]> {
   if (!isSupabaseConfigured() || storeId === "demo-store-1") {
-    const local = getLocalData<Product[]>(STORAGE_PRODUCTS, []);
-    if (local.length > 0) return local;
-    return STARTER_SAMPLE_PRODUCTS;
+    return getLocalData<Product[]>(STORAGE_PRODUCTS, []);
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from("products")
     .select("*")
     .eq("store_id", storeId)
     .order("created_at", { ascending: false });
 
-  if (error || !data || data.length === 0) {
-    if (storeId === "demo-store-1") {
-      const local = getLocalData<Product[]>(STORAGE_PRODUCTS, []);
-      if (local.length > 0) return local;
-      return STARTER_SAMPLE_PRODUCTS;
-    }
+  if (error || !data) {
     return [];
   }
 
@@ -502,7 +589,7 @@ export async function createProduct(
     };
   }
 
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !isUuid(storeId)) {
     const products = getLocalData<Product[]>(STORAGE_PRODUCTS, []);
     const newProduct: Product = {
       ...productData,
@@ -516,7 +603,7 @@ export async function createProduct(
     return { data: newProduct, error: null };
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from("products")
     .insert({
@@ -553,166 +640,215 @@ export async function getStoreSubscription(
     updated_at: new Date().toISOString(),
   };
 
+  const subsMap = getLocalData<Record<string, StoreSubscription>>(STORAGE_SUBSCRIPTIONS_MAP, {});
+  const localSub = subsMap[storeId] || (storeId === "demo-store-1" ? getLocalData<StoreSubscription | null>(STORAGE_SUBSCRIPTION, null) : null);
+
   if (!isSupabaseConfigured() || !isUuid(storeId)) {
-    const existing = getLocalData<StoreSubscription | null>(STORAGE_SUBSCRIPTION, null);
-    if (existing && existing.store_id === storeId) {
-      return existing;
+    if (localSub && localSub.store_id === storeId) {
+      return localSub;
     }
-    setLocalData(STORAGE_SUBSCRIPTION, defaultFree);
-    return defaultFree;
-  }
-
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("subscriptions")
-    .select("*")
-    .eq("store_id", storeId)
-    .maybeSingle();
-
-  if (error || !data) {
-    // Auto-assign Free plan if no subscription exists
-    try {
-      const { data: created } = await supabase
-        .from("subscriptions")
-        .insert({
-          store_id: storeId,
-          seller_id: sellerId,
-          plan_id: "free",
-          status: "active",
-        })
-        .select()
-        .single();
-
-      if (created) return created as StoreSubscription;
-    } catch {
-      // Fallback
+    subsMap[storeId] = defaultFree;
+    setLocalData(STORAGE_SUBSCRIPTIONS_MAP, subsMap);
+    if (storeId === "demo-store-1") {
+      setLocalData(STORAGE_SUBSCRIPTION, defaultFree);
     }
     return defaultFree;
   }
 
-  return data as StoreSubscription;
+  try {
+    const supabase = await getSupabaseClient();
+    const { data, error } = await supabase
+      .from("subscriptions")
+      .select("*")
+      .eq("store_id", storeId)
+      .maybeSingle();
+
+    if (!error && data) {
+      const sub = data as StoreSubscription;
+      subsMap[storeId] = sub;
+      setLocalData(STORAGE_SUBSCRIPTIONS_MAP, subsMap);
+      return sub;
+    }
+  } catch (err) {
+    console.warn("Supabase fetch subscription error:", err);
+  }
+
+  if (localSub && localSub.store_id === storeId) {
+    return localSub;
+  }
+
+  return defaultFree;
 }
 
 export async function changeStorePlan(
   storeId: string,
   sellerId: string,
-  newPlanId: PlanId
+  newPlanId: PlanId,
+  options?: {
+    billingCycle?: "monthly" | "yearly";
+    customAmount?: number;
+    paymentMethodLabel?: string;
+    skipInvoice?: boolean;
+  }
 ): Promise<{ data: StoreSubscription | null; error: string | null }> {
   const plan = getPlanConfig(newPlanId);
+  const billingCycle = options?.billingCycle === "yearly" ? "yearly" : "monthly";
+  const durationDays = billingCycle === "yearly" ? 365 : 30;
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const expiresAt = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+  const invoiceAmount =
+    typeof options?.customAmount === "number"
+      ? options.customAmount
+      : billingCycle === "yearly"
+      ? plan.priceYearly
+      : plan.priceMonthly;
+  const paymentMethodLabel = options?.paymentMethodLabel || "Subscription Activation";
 
-  if (!isSupabaseConfigured() || !isUuid(storeId)) {
-    const updated: StoreSubscription = {
-      id: "sub-" + storeId,
-      store_id: storeId,
-      plan_id: newPlanId,
-      status: "active",
-      billing_cycle: "monthly",
-      started_at: now.toISOString(),
-      expires_at: expiresAt,
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-    };
+  const updated: StoreSubscription = {
+    id: "sub-" + storeId,
+    store_id: storeId,
+    plan_id: newPlanId,
+    status: "active",
+    billing_cycle: billingCycle,
+    started_at: now.toISOString(),
+    expires_at: expiresAt,
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+  };
+
+  // Always update local persistent disk storage
+  const subsMap = getLocalData<Record<string, StoreSubscription>>(STORAGE_SUBSCRIPTIONS_MAP, {});
+  subsMap[storeId] = updated;
+  setLocalData(STORAGE_SUBSCRIPTIONS_MAP, subsMap);
+  if (storeId === "demo-store-1") {
     setLocalData(STORAGE_SUBSCRIPTION, updated);
+    const localStore = getLocalData<Store | null>(STORAGE_STORE, null);
+    if (localStore) {
+      setLocalData(STORAGE_STORE, { ...localStore, plan_id: newPlanId, updated_at: now.toISOString() });
+    }
+  }
 
-    // Also record invoice in demo mode
+  const invNumber = `INV-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  if (!options?.skipInvoice && invoiceAmount > 0) {
     const invoices = getLocalData<BillingInvoice[]>(STORAGE_INVOICES, []);
     const newInvoice: BillingInvoice = {
       id: "inv-" + Date.now(),
       subscription_id: updated.id,
       store_id: storeId,
-      invoice_number: `INV-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      invoice_number: invNumber,
       plan_id: newPlanId,
-      amount: plan.priceMonthly,
+      amount: invoiceAmount,
       currency: "INR",
       status: "paid",
-      payment_method: "Simulated Card / Demo",
+      payment_method: paymentMethodLabel,
       created_at: now.toISOString(),
     };
     invoices.unshift(newInvoice);
     setLocalData(STORAGE_INVOICES, invoices);
-
-    return { data: updated, error: null };
   }
 
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("subscriptions")
-    .upsert(
-      {
+  // If Supabase is configured and storeId is UUID, persist to Supabase
+  if (isSupabaseConfigured() && isUuid(storeId)) {
+    const supabase = await getSupabaseClient();
+    const { data, error } = await supabase
+      .from("subscriptions")
+      .upsert(
+        {
+          store_id: storeId,
+          seller_id: sellerId,
+          plan_id: newPlanId,
+          status: "active",
+          billing_cycle: billingCycle,
+          started_at: now.toISOString(),
+          expires_at: expiresAt,
+          updated_at: now.toISOString(),
+        },
+        { onConflict: "store_id" }
+      )
+      .select()
+      .single();
+
+    if (error) {
+      return { data: null, error: error.message };
+    }
+
+    if (data) {
+      updated.id = data.id;
+      subsMap[storeId] = data as StoreSubscription;
+      setLocalData(STORAGE_SUBSCRIPTIONS_MAP, subsMap);
+    }
+
+    await supabase
+      .from("stores")
+      .update({ plan_id: newPlanId, updated_at: now.toISOString() })
+      .eq("id", storeId);
+
+    if (!options?.skipInvoice && invoiceAmount > 0) {
+      await supabase.from("billing_invoices").insert({
+        subscription_id: updated.id,
         store_id: storeId,
         seller_id: sellerId,
+        invoice_number: invNumber,
         plan_id: newPlanId,
-        status: "active",
-        started_at: now.toISOString(),
-        expires_at: expiresAt,
-        updated_at: now.toISOString(),
-      },
-      { onConflict: "store_id" }
-    )
-    .select()
-    .single();
-
-  if (error || !data) {
-    return { data: null, error: error?.message || "Failed to update subscription." };
+        amount: invoiceAmount,
+        currency: "INR",
+        status: "paid",
+        payment_method: paymentMethodLabel,
+      });
+    }
   }
 
-  // Create invoice record
-  try {
-    const invNumber = `INV-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    await supabase.from("billing_invoices").insert({
-      subscription_id: data.id,
-      store_id: storeId,
-      seller_id: sellerId,
-      invoice_number: invNumber,
-      plan_id: newPlanId,
-      amount: plan.priceMonthly,
-      currency: "INR",
-      status: "paid",
-      payment_method: "Simulated / Demo Activation",
-    });
-  } catch (invErr) {
-    console.warn("Invoice creation non-critical warning:", invErr);
-  }
-
-  return { data: data as StoreSubscription, error: null };
+  return { data: updated, error: null };
 }
 
 export async function getBillingInvoices(storeId: string): Promise<BillingInvoice[]> {
-  if (!isSupabaseConfigured()) {
-    const invoices = getLocalData<BillingInvoice[]>(STORAGE_INVOICES, []);
-    if (invoices.length === 0) {
-      const initial: BillingInvoice = {
-        id: "inv-welcome",
-        store_id: storeId,
-        invoice_number: "INV-2026-1001",
-        plan_id: "free",
-        amount: 0,
-        currency: "INR",
-        status: "paid",
-        payment_method: "Account Creation",
-        created_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-      };
-      setLocalData(STORAGE_INVOICES, [initial]);
-      return [initial];
+  const localInvoices = getLocalData<BillingInvoice[]>(STORAGE_INVOICES, []);
+  const matching = localInvoices.filter((i) => i.store_id === storeId);
+
+  if (isSupabaseConfigured() && isUuid(storeId)) {
+    try {
+      const supabase = await getSupabaseClient();
+      const { data, error } = await supabase
+        .from("billing_invoices")
+        .select("*")
+        .eq("store_id", storeId)
+        .order("created_at", { ascending: false });
+
+      if (!error && data && data.length > 0) {
+        const map = new Map<string, BillingInvoice>();
+        for (const inv of matching) {
+          map.set(inv.invoice_number || inv.id, inv);
+        }
+        for (const inv of data as BillingInvoice[]) {
+          map.set(inv.invoice_number || inv.id, inv);
+        }
+        return Array.from(map.values()).sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+      }
+    } catch (err) {
+      console.warn("Supabase billing invoices fallback:", err);
     }
-    return invoices;
   }
 
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("billing_invoices")
-    .select("*")
-    .eq("store_id", storeId)
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    console.error("Error fetching billing invoices:", error);
-    return [];
+  if (matching.length === 0) {
+    const initial: BillingInvoice = {
+      id: "inv-welcome",
+      store_id: storeId,
+      invoice_number: "INV-2026-1001",
+      plan_id: "free",
+      amount: 0,
+      currency: "INR",
+      status: "paid",
+      payment_method: "Account Creation",
+      created_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+    localInvoices.unshift(initial);
+    setLocalData(STORAGE_INVOICES, localInvoices);
+    return [initial];
   }
 
-  return (data || []) as BillingInvoice[];
+  return matching;
 }
 
 // ==============================================================================
@@ -765,6 +901,9 @@ export async function createUpgradeRequest(
   const now = new Date();
   const currentSub = await getStoreSubscription(store_id, seller_id);
   const targetPlan = getPlanConfig(target_plan_id);
+  const billingCycle = input.billing_cycle === "yearly" ? "yearly" : "monthly";
+  const trustedAmount = billingCycle === "yearly" ? targetPlan.priceYearly : targetPlan.priceMonthly;
+  const safeProofUrl = sanitizeExternalUrl(payment_proof_url, true) || undefined;
 
   if (currentSub.plan_id === target_plan_id) {
     return {
@@ -791,115 +930,175 @@ export async function createUpgradeRequest(
     store_id,
     store_name,
     seller_id,
-    seller_name: seller_name.trim(),
+    seller_name: (seller_name || "").trim(),
     seller_email: (seller_email || "").trim(),
     current_plan_id: currentSub.plan_id,
     target_plan_id,
-    amount: input.amount || (input.billing_cycle === "yearly" ? targetPlan.priceYearly : targetPlan.priceMonthly),
+    billing_cycle: billingCycle,
+    amount: trustedAmount,
     currency: "INR",
     payment_method,
     transaction_reference: cleanRef,
     payment_date: payment_date || now.toISOString().split("T")[0],
-    payment_proof_url: payment_proof_url || undefined,
+    payment_proof_url: safeProofUrl,
     status: "pending",
     created_at: now.toISOString(),
     updated_at: now.toISOString(),
   };
 
-  if (!isSupabaseConfigured()) {
-    const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-    all.unshift(newRequest);
-    setLocalData(STORAGE_UPGRADE_REQUESTS, all);
-    return { data: newRequest, error: null };
+  if (isSupabaseConfigured() && isUuid(store_id)) {
+    const supabase = await getSupabaseClient();
+    let { data, error } = await supabase
+      .from("subscription_upgrade_requests")
+      .insert({
+        request_number: newRequest.request_number,
+        store_id: newRequest.store_id,
+        store_name: newRequest.store_name,
+        seller_id: newRequest.seller_id,
+        seller_name: newRequest.seller_name,
+        seller_email: newRequest.seller_email,
+        current_plan_id: newRequest.current_plan_id,
+        target_plan_id: newRequest.target_plan_id,
+        billing_cycle: billingCycle,
+        amount: newRequest.amount,
+        currency: newRequest.currency,
+        payment_method: newRequest.payment_method,
+        transaction_reference: newRequest.transaction_reference,
+        payment_date: newRequest.payment_date,
+        payment_proof_url: newRequest.payment_proof_url,
+        status: "pending",
+      })
+      .select()
+      .single();
+
+    if (error && (error.code === "42703" || error.code === "PGRST204")) {
+      const retry = await supabase
+        .from("subscription_upgrade_requests")
+        .insert({
+          request_number: newRequest.request_number,
+          store_id: newRequest.store_id,
+          store_name: newRequest.store_name,
+          seller_id: newRequest.seller_id,
+          seller_name: newRequest.seller_name,
+          seller_email: newRequest.seller_email,
+          current_plan_id: newRequest.current_plan_id,
+          target_plan_id: newRequest.target_plan_id,
+          amount: newRequest.amount,
+          currency: newRequest.currency,
+          payment_method: newRequest.payment_method,
+          transaction_reference: newRequest.transaction_reference,
+          payment_date: newRequest.payment_date,
+          payment_proof_url: newRequest.payment_proof_url,
+          status: "pending",
+        })
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      return { data: null, error: error.message };
+    }
+
+    if (data) {
+      newRequest.id = data.id;
+    }
   }
 
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("subscription_upgrade_requests")
-    .insert({
-      request_number: newRequest.request_number,
-      store_id: newRequest.store_id,
-      store_name: newRequest.store_name,
-      seller_id: newRequest.seller_id,
-      seller_name: newRequest.seller_name,
-      seller_email: newRequest.seller_email,
-      current_plan_id: newRequest.current_plan_id,
-      target_plan_id: newRequest.target_plan_id,
-      amount: newRequest.amount,
-      currency: newRequest.currency,
-      payment_method: newRequest.payment_method,
-      transaction_reference: newRequest.transaction_reference,
-      payment_date: newRequest.payment_date,
-      payment_proof_url: newRequest.payment_proof_url,
-      status: "pending",
-    })
-    .select()
-    .single();
+  // Save to local persistent storage
+  const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
+  all.unshift(newRequest);
+  setLocalData(STORAGE_UPGRADE_REQUESTS, all);
 
-  if (error || !data) {
-    console.error("Supabase create upgrade request error:", error);
-    // Fallback locally if table not yet migrated
-    const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-    all.unshift(newRequest);
-    setLocalData(STORAGE_UPGRADE_REQUESTS, all);
-    return { data: newRequest, error: null };
-  }
-
-  return { data: data as SubscriptionUpgradeRequest, error: null };
+  return { data: newRequest, error: null };
 }
 
 export async function getStoreUpgradeRequests(
   storeId: string
 ): Promise<SubscriptionUpgradeRequest[]> {
-  if (!isSupabaseConfigured()) {
-    const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-    return all.filter((r) => r.store_id === storeId);
+  const localAll = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
+  const localMatching = localAll.filter((r) => r.store_id === storeId);
+
+  if (isSupabaseConfigured() && isUuid(storeId)) {
+    try {
+      const supabase = await getSupabaseClient();
+      const { data, error } = await supabase
+        .from("subscription_upgrade_requests")
+        .select("*")
+        .eq("store_id", storeId)
+        .order("created_at", { ascending: false });
+
+      if (!error && data && data.length > 0) {
+        const map = new Map<string, SubscriptionUpgradeRequest>();
+        for (const r of localMatching) {
+          map.set(r.request_number || r.id, r);
+        }
+        for (const r of data as SubscriptionUpgradeRequest[]) {
+          const key = r.request_number || r.id;
+          const existing = map.get(key);
+          if (!existing || new Date(r.updated_at || r.created_at) >= new Date(existing.updated_at || existing.created_at)) {
+            map.set(key, r);
+          }
+        }
+        return Array.from(map.values()).sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+      }
+    } catch (err) {
+      console.warn("Supabase fetch upgrade requests fallback:", err);
+    }
   }
 
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("subscription_upgrade_requests")
-    .select("*")
-    .eq("store_id", storeId)
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    console.warn("Supabase fetch upgrade requests fallback:", error.message);
-    const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-    return all.filter((r) => r.store_id === storeId);
-  }
-
-  return (data || []) as SubscriptionUpgradeRequest[];
+  return localMatching;
 }
 
 export async function getAllUpgradeRequests(
   filterStatus?: string
 ): Promise<SubscriptionUpgradeRequest[]> {
-  if (!isSupabaseConfigured()) {
-    const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-    if (!filterStatus || filterStatus === "all") return all;
-    return all.filter((r) => r.status === filterStatus);
-  }
+  const localAll = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
 
-  const supabase = createClient();
-  let query = supabase
-    .from("subscription_upgrade_requests")
-    .select("*")
-    .order("created_at", { ascending: false });
+  let merged = [...localAll];
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await getSupabaseClient();
+      let query = supabase
+        .from("subscription_upgrade_requests")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (filterStatus && filterStatus !== "all") {
+        query = query.eq("status", filterStatus);
+      }
+
+      const { data, error } = await query;
+      if (!error && data && data.length > 0) {
+        const map = new Map<string, SubscriptionUpgradeRequest>();
+        for (const r of localAll) {
+          map.set(r.request_number || r.id, r);
+        }
+        for (const r of data as SubscriptionUpgradeRequest[]) {
+          const key = r.request_number || r.id;
+          const existing = map.get(key);
+          if (!existing || new Date(r.updated_at || r.created_at) >= new Date(existing.updated_at || existing.created_at)) {
+            map.set(key, r);
+          }
+        }
+        merged = Array.from(map.values());
+      }
+    } catch (err) {
+      console.warn("Supabase fetch all upgrade requests fallback:", err);
+    }
+  }
 
   if (filterStatus && filterStatus !== "all") {
-    query = query.eq("status", filterStatus);
+    merged = merged.filter((r) => r.status === filterStatus);
   }
 
-  const { data, error } = await query;
-  if (error) {
-    console.warn("Supabase fetch all upgrade requests fallback:", error.message);
-    const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-    if (!filterStatus || filterStatus === "all") return all;
-    return all.filter((r) => r.status === filterStatus);
-  }
-
-  return (data || []) as SubscriptionUpgradeRequest[];
+  return merged.sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
 }
 
 export async function reviewUpgradeRequest(
@@ -910,29 +1109,9 @@ export async function reviewUpgradeRequest(
 ): Promise<{ success: boolean; request: SubscriptionUpgradeRequest | null; error: string | null }> {
   const now = new Date();
 
-  // 1. Fetch the request
-  let targetReq: SubscriptionUpgradeRequest | null = null;
-
-  if (!isSupabaseConfigured()) {
-    const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-    targetReq = all.find((r) => r.id === requestId || r.request_number === requestId) || null;
-  } else {
-    const supabase = createClient();
-    let query = supabase.from("subscription_upgrade_requests").select("*");
-    if (isUuid(requestId)) {
-      query = query.or(`id.eq.${requestId},request_number.eq.${requestId}`);
-    } else {
-      query = query.eq("request_number", requestId);
-    }
-    const { data } = await query.maybeSingle();
-
-    if (data) {
-      targetReq = data as SubscriptionUpgradeRequest;
-    } else {
-      const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-      targetReq = all.find((r) => r.id === requestId || r.request_number === requestId) || null;
-    }
-  }
+  const all = await getAllUpgradeRequests("all");
+  const targetReq =
+    all.find((r) => r.id === requestId || r.request_number === requestId) || null;
 
   if (!targetReq) {
     return { success: false, request: null, error: "Upgrade request not found." };
@@ -947,11 +1126,26 @@ export async function reviewUpgradeRequest(
   }
 
   if (action === "approve") {
-    // APPROVE: Update plan securely on backend & record activation date
+    const targetPlan = getPlanConfig(targetReq.target_plan_id);
+    const inferredCycle =
+      targetReq.billing_cycle ||
+      (targetReq.amount >= targetPlan.priceYearly ? "yearly" : "monthly");
+    const verifiedAmount =
+      Number(targetReq.amount) > 0
+        ? Number(targetReq.amount)
+        : inferredCycle === "yearly"
+        ? targetPlan.priceYearly
+        : targetPlan.priceMonthly;
+
     const { data: updatedSub, error: subErr } = await changeStorePlan(
       targetReq.store_id,
       targetReq.seller_id,
-      targetReq.target_plan_id
+      targetReq.target_plan_id,
+      {
+        billingCycle: inferredCycle,
+        customAmount: verifiedAmount,
+        skipInvoice: true,
+      }
     );
 
     if (subErr) {
@@ -967,35 +1161,37 @@ export async function reviewUpgradeRequest(
       updated_at: now.toISOString(),
     };
 
-    // Also record invoice with manual verification details
-    const targetPlan = getPlanConfig(targetReq.target_plan_id);
-    const invoiceNumber = `INV-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    if (!isSupabaseConfigured() || !isUuid(targetReq.store_id) || !isUuid(targetReq.id)) {
-      // Update local storage requests
-      const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-      const idx = all.findIndex((r) => r.id === targetReq!.id);
-      if (idx !== -1) all[idx] = updatedRequest;
-      setLocalData(STORAGE_UPGRADE_REQUESTS, all);
-
-      // Record invoice
-      const invoices = getLocalData<BillingInvoice[]>(STORAGE_INVOICES, []);
-      invoices.unshift({
-        id: "inv-" + Date.now(),
-        subscription_id: updatedSub?.id,
-        store_id: targetReq.store_id,
-        invoice_number: invoiceNumber,
-        plan_id: targetReq.target_plan_id,
-        amount: targetPlan.priceMonthly,
-        currency: "INR",
-        status: "paid",
-        payment_method: `${targetReq.payment_method} (Verified UTR: ${targetReq.transaction_reference})`,
-        created_at: now.toISOString(),
-      });
-      setLocalData(STORAGE_INVOICES, invoices);
+    const allLocal = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
+    const idx = allLocal.findIndex(
+      (r) => r.id === targetReq.id || r.request_number === targetReq.request_number
+    );
+    if (idx !== -1) {
+      allLocal[idx] = updatedRequest;
     } else {
-      const supabase = createClient();
-      await supabase
+      allLocal.unshift(updatedRequest);
+    }
+    setLocalData(STORAGE_UPGRADE_REQUESTS, allLocal);
+
+    // Record a single verified invoice using the exact verified payment amount
+    const invoiceNumber = `INV-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const invoices = getLocalData<BillingInvoice[]>(STORAGE_INVOICES, []);
+    invoices.unshift({
+      id: "inv-" + Date.now(),
+      subscription_id: updatedSub?.id,
+      store_id: targetReq.store_id,
+      invoice_number: invoiceNumber,
+      plan_id: targetReq.target_plan_id,
+      amount: verifiedAmount,
+      currency: "INR",
+      status: "paid",
+      payment_method: `${targetReq.payment_method} (Verified UTR: ${targetReq.transaction_reference})`,
+      created_at: now.toISOString(),
+    });
+    setLocalData(STORAGE_INVOICES, invoices);
+
+    if (isSupabaseConfigured() && isUuid(targetReq.id)) {
+      const supabase = await getSupabaseClient();
+      const { error: reqUpdateErr } = await supabase
         .from("subscription_upgrade_requests")
         .update({
           status: "approved",
@@ -1006,13 +1202,17 @@ export async function reviewUpgradeRequest(
         })
         .eq("id", targetReq.id);
 
+      if (reqUpdateErr) {
+        return { success: false, request: null, error: reqUpdateErr.message };
+      }
+
       await supabase.from("billing_invoices").insert({
         subscription_id: updatedSub?.id,
         store_id: targetReq.store_id,
         seller_id: targetReq.seller_id,
         invoice_number: invoiceNumber,
         plan_id: targetReq.target_plan_id,
-        amount: targetPlan.priceMonthly,
+        amount: verifiedAmount,
         currency: "INR",
         status: "paid",
         payment_method: `${targetReq.payment_method} (Verified UTR: ${targetReq.transaction_reference})`,
@@ -1028,7 +1228,7 @@ export async function reviewUpgradeRequest(
         planName: targetPlan.name,
         action: "approved",
         invoiceNumber,
-        amount: targetPlan.priceMonthly,
+        amount: verifiedAmount,
       });
     } catch (e) {
       console.warn("Notification dispatch warning:", e);
@@ -1036,7 +1236,6 @@ export async function reviewUpgradeRequest(
 
     return { success: true, request: updatedRequest, error: null };
   } else {
-    // REJECT: Do not activate plan. Record reason.
     const reason =
       (rejectionReason || "").trim() ||
       "Payment could not be matched against bank records. Please check the UTR reference number or contact support.";
@@ -1050,14 +1249,20 @@ export async function reviewUpgradeRequest(
       updated_at: now.toISOString(),
     };
 
-    if (!isSupabaseConfigured() || !isUuid(targetReq.store_id) || !isUuid(targetReq.id)) {
-      const all = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
-      const idx = all.findIndex((r) => r.id === targetReq!.id);
-      if (idx !== -1) all[idx] = updatedRequest;
-      setLocalData(STORAGE_UPGRADE_REQUESTS, all);
+    const allLocal = getLocalData<SubscriptionUpgradeRequest[]>(STORAGE_UPGRADE_REQUESTS, []);
+    const idx = allLocal.findIndex(
+      (r) => r.id === targetReq.id || r.request_number === targetReq.request_number
+    );
+    if (idx !== -1) {
+      allLocal[idx] = updatedRequest;
     } else {
-      const supabase = createClient();
-      await supabase
+      allLocal.unshift(updatedRequest);
+    }
+    setLocalData(STORAGE_UPGRADE_REQUESTS, allLocal);
+
+    if (isSupabaseConfigured() && isUuid(targetReq.id)) {
+      const supabase = await getSupabaseClient();
+      const { error: rejectErr } = await supabase
         .from("subscription_upgrade_requests")
         .update({
           status: "rejected",
@@ -1067,6 +1272,10 @@ export async function reviewUpgradeRequest(
           updated_at: now.toISOString(),
         })
         .eq("id", targetReq.id);
+
+      if (rejectErr) {
+        return { success: false, request: null, error: rejectErr.message };
+      }
     }
 
     try {
@@ -1091,7 +1300,7 @@ export async function updateProduct(
   productId: string,
   productData: Partial<Product>
 ): Promise<{ data: Product | null; error: string | null }> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !isUuid(productId)) {
     const products = getLocalData<Product[]>(STORAGE_PRODUCTS, []);
     const idx = products.findIndex((p) => p.id === productId);
     if (idx === -1) return { data: null, error: "Product not found" };
@@ -1105,7 +1314,7 @@ export async function updateProduct(
     return { data: products[idx], error: null };
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from("products")
     .update({
@@ -1124,14 +1333,14 @@ export async function updateProduct(
 }
 
 export async function deleteProduct(productId: string): Promise<{ success: boolean; error: string | null }> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !isUuid(productId)) {
     const products = getLocalData<Product[]>(STORAGE_PRODUCTS, []);
     const filtered = products.filter((p) => p.id !== productId);
     setLocalData(STORAGE_PRODUCTS, filtered);
     return { success: true, error: null };
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   const { error } = await supabase.from("products").delete().eq("id", productId);
 
   if (error) {
@@ -1146,7 +1355,7 @@ export async function deleteProduct(productId: string): Promise<{ success: boole
 // ==============================================================================
 
 export async function getStoreOrders(storeId: string, statusFilter?: string): Promise<Order[]> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !isUuid(storeId)) {
     let orders = getLocalData<Order[]>(STORAGE_ORDERS, []);
     if (statusFilter && statusFilter !== "all") {
       orders = orders.filter((o) => o.status === statusFilter);
@@ -1154,7 +1363,7 @@ export async function getStoreOrders(storeId: string, statusFilter?: string): Pr
     return orders;
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   let query = supabase
     .from("orders")
     .select(`
@@ -1184,7 +1393,7 @@ export async function updateOrderStatus(
 ): Promise<{ success: boolean; error: string | null }> {
   let targetOrder: Order | null = null;
 
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !isUuid(orderId)) {
     const orders = getLocalData<Order[]>(STORAGE_ORDERS, []);
     const idx = orders.findIndex((o) => o.id === orderId);
     if (idx !== -1) {
@@ -1194,9 +1403,8 @@ export async function updateOrderStatus(
       setLocalData(STORAGE_ORDERS, orders);
       targetOrder = orders[idx];
 
-      // Dispatch status change notifications
       try {
-        notifyOrderStatusChanged({
+        await notifyOrderStatusChanged({
           sellerId: targetOrder.store_id || "seller-1",
           storeName: "SellNest Store",
           orderCode: targetOrder.order_code || targetOrder.order_number?.toString() || orderId,
@@ -1215,7 +1423,7 @@ export async function updateOrderStatus(
     return { success: false, error: "Order not found" };
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   const { data: currentOrder } = await supabase
     .from("orders")
     .select("*, store:stores(name, seller_id)")
@@ -1286,8 +1494,11 @@ export async function createOrder(
 
   if (!isSupabaseConfigured() || !isUuid(storeId)) {
     const orders = getLocalData<Order[]>(STORAGE_ORDERS, []);
+    const nowTs = Date.now();
+    const orderId = "ord-" + nowTs;
+    const nowIso = new Date(nowTs).toISOString();
     const newOrder: Order = {
-      id: "ord-" + Date.now(),
+      id: orderId,
       store_id: storeId,
       order_number: orders.length + 101,
       order_code: generatedCode,
@@ -1309,75 +1520,86 @@ export async function createOrder(
       total_amount: orderData.total_amount,
       status: orderData.status || "pending",
       notes: orderData.notes,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      created_at: nowIso,
+      updated_at: nowIso,
       items: items.map((it, idx) => ({
-        id: "item-" + Date.now() + "-" + idx,
-        order_id: "ord-" + Date.now(),
+        id: `item-${nowTs}-${idx}`,
+        order_id: orderId,
         product_id: it.product_id,
         product_name: it.product_name,
         quantity: it.quantity,
         unit_price: it.unit_price,
         total_price: it.quantity * it.unit_price,
-        created_at: new Date().toISOString(),
+        created_at: nowIso,
       })),
     };
     orders.unshift(newOrder);
     setLocalData(STORAGE_ORDERS, orders);
 
-    // Atomically reduce stock in local products
+    // Reduce stock in local products (leave 0-stock Made to Order items at 0)
     const prods = getLocalData<Product[]>(STORAGE_PRODUCTS, []);
     items.forEach((it) => {
       if (it.product_id) {
         const pIdx = prods.findIndex((p) => p.id === it.product_id);
-        if (pIdx > -1) {
+        if (pIdx > -1 && prods[pIdx].stock_quantity > 0) {
           prods[pIdx].stock_quantity = Math.max(0, prods[pIdx].stock_quantity - it.quantity);
         }
       }
     });
     setLocalData(STORAGE_PRODUCTS, prods);
 
-    // Also update customers
     updateLocalCustomer(storeId, orderData);
 
     return { data: newOrder, error: null };
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
 
-  // 1. Insert order
-  const { data: order, error: orderErr } = await supabase
+  const coreOrderInsert = {
+    store_id: storeId,
+    order_code: generatedCode,
+    customer_name: orderData.customer_name,
+    customer_phone: orderData.customer_phone,
+    customer_email: orderData.customer_email,
+    delivery_address: orderData.delivery_address,
+    city: orderData.city,
+    state: orderData.state,
+    pincode: orderData.pincode,
+    subtotal_amount: orderData.subtotal_amount ?? orderData.total_amount,
+    delivery_fee: orderData.delivery_fee ?? 0,
+    total_amount: orderData.total_amount,
+    status: orderData.status || "pending",
+    notes: orderData.notes,
+  };
+
+  let { data: order, error: orderErr } = await supabase
     .from("orders")
     .insert({
-      store_id: storeId,
-      order_code: generatedCode,
-      customer_name: orderData.customer_name,
-      customer_phone: orderData.customer_phone,
-      customer_email: orderData.customer_email,
-      delivery_address: orderData.delivery_address,
-      city: orderData.city,
-      state: orderData.state,
-      pincode: orderData.pincode,
+      ...coreOrderInsert,
       delivery_date: orderData.delivery_date,
       delivery_slot: orderData.delivery_slot,
       custom_message: orderData.custom_message,
       dietary_preference: orderData.dietary_preference,
       discount_amount: orderData.discount_amount,
       promo_code: orderData.promo_code,
-      subtotal_amount: orderData.subtotal_amount ?? orderData.total_amount,
-      delivery_fee: orderData.delivery_fee ?? 0,
-      total_amount: orderData.total_amount,
-      status: orderData.status || "pending",
-      notes: orderData.notes,
     })
     .select()
     .single();
+
+  if (orderErr && (orderErr.code === "42703" || orderErr.code === "PGRST204")) {
+    const retry = await supabase
+      .from("orders")
+      .insert(coreOrderInsert)
+      .select()
+      .single();
+    order = retry.data;
+    orderErr = retry.error;
+  }
 
   if (orderErr || !order) {
     return { data: null, error: orderErr?.message || "Failed to create order" };
   }
 
-  // 2. Insert order items and reduce stock
   if (items && items.length > 0) {
     const itemRecords = items.map((it) => ({
       order_id: order.id,
@@ -1390,7 +1612,6 @@ export async function createOrder(
 
     await supabase.from("order_items").insert(itemRecords);
 
-    // Decrement stock in Supabase for each item
     for (const it of items) {
       if (it.product_id) {
         try {
@@ -1400,8 +1621,8 @@ export async function createOrder(
             .eq("id", it.product_id)
             .single();
 
-          if (currentP) {
-            const nextStock = Math.max(0, (currentP.stock_quantity || 0) - it.quantity);
+          if (currentP && currentP.stock_quantity > 0) {
+            const nextStock = Math.max(0, currentP.stock_quantity - it.quantity);
             await supabase
               .from("products")
               .update({ stock_quantity: nextStock })
@@ -1414,15 +1635,22 @@ export async function createOrder(
     }
   }
 
-  // 3. Upsert customer record
   if (orderData.customer_name) {
     try {
-      const { data: existingCust } = await supabase
+      const cleanPhoneLast10 = (orderData.customer_phone || "").replace(/[^0-9]/g, "").slice(-10);
+      const { data: candidates } = await supabase
         .from("customers")
         .select("*")
-        .eq("store_id", storeId)
-        .eq("name", orderData.customer_name)
-        .maybeSingle();
+        .eq("store_id", storeId);
+
+      const existingCust = (candidates || []).find((c: any) => {
+        const cDigits = (c.phone || "").replace(/[^0-9]/g, "");
+        if (cleanPhoneLast10 && cDigits.endsWith(cleanPhoneLast10)) return true;
+        if (orderData.customer_email && c.email && c.email.toLowerCase().trim() === orderData.customer_email.toLowerCase().trim()) {
+          return true;
+        }
+        return c.name?.toLowerCase().trim() === orderData.customer_name.toLowerCase().trim();
+      });
 
       if (existingCust) {
         await supabase
@@ -1455,41 +1683,66 @@ export async function createOrder(
   return { data: { ...order, order_code: generatedCode } as Order, error: null };
 }
 
-export async function getOrderById(orderId: string): Promise<Order | null> {
-  if (!isSupabaseConfigured()) {
+export async function getOrderById(orderId: string, storeId?: string): Promise<Order | null> {
+  const cleanOrderId = orderId.trim();
+  if (!cleanOrderId) return null;
+
+  if (!isSupabaseConfigured() || (storeId && !isUuid(storeId))) {
     const orders = getLocalData<Order[]>(STORAGE_ORDERS, []);
     return (
       orders.find(
         (o) =>
-          o.id === orderId ||
-          o.order_code === orderId ||
-          o.order_number?.toString() === orderId
+          (!storeId || o.store_id === storeId) &&
+          (o.id === cleanOrderId ||
+            o.order_code?.toUpperCase() === cleanOrderId.toUpperCase() ||
+            o.order_number?.toString() === cleanOrderId)
       ) || null
     );
   }
 
-  const supabase = createClient();
-  const { data, error } = await supabase
+  const supabase = await getSupabaseClient();
+  let query = supabase
     .from("orders")
     .select(`
       *,
       items:order_items(*)
-    `)
-    .or(`id.eq.${orderId},order_code.eq.${orderId}`)
-    .maybeSingle();
+    `);
+
+  if (storeId && isUuid(storeId)) {
+    query = query.eq("store_id", storeId);
+  }
+
+  if (isUuid(cleanOrderId)) {
+    query = query.eq("id", cleanOrderId);
+  } else {
+    query = query.ilike("order_code", escapeSqlLike(cleanOrderId));
+  }
+
+  const { data, error } = await query.maybeSingle();
 
   if (error || !data) {
-    return null;
+    const orders = getLocalData<Order[]>(STORAGE_ORDERS, []);
+    return (
+      orders.find(
+        (o) =>
+          (!storeId || o.store_id === storeId) &&
+          (o.id === cleanOrderId ||
+            o.order_code?.toUpperCase() === cleanOrderId.toUpperCase() ||
+            o.order_number?.toString() === cleanOrderId)
+      ) || null
+    );
   }
   return data as Order;
 }
 
 export async function trackCustomerOrder(
   orderCodeOrNumber: string,
-  phone: string
+  phone: string,
+  storeSlug?: string
 ): Promise<{ order: Order | null; store: Store | null; error: string | null }> {
   const cleanPhone = phone.replace(/[^0-9]/g, "").slice(-10);
   const cleanCode = orderCodeOrNumber.trim().toUpperCase();
+  const cleanSlug = storeSlug?.toLowerCase().trim();
 
   if (!cleanCode) {
     return { order: null, store: null, error: "Please provide an order number." };
@@ -1498,9 +1751,12 @@ export async function trackCustomerOrder(
     return { order: null, store: null, error: "Please enter the 10-digit mobile number used during checkout." };
   }
 
-  if (!isSupabaseConfigured()) {
+  const matchLocalOrders = () => {
     const orders = getLocalData<Order[]>(STORAGE_ORDERS, []);
     const localStore = getLocalData<Store | null>(STORAGE_STORE, null);
+    if (cleanSlug && localStore && localStore.slug.toLowerCase() !== cleanSlug) {
+      return null;
+    }
 
     const found = orders.find((o) => {
       const matchCode =
@@ -1508,56 +1764,71 @@ export async function trackCustomerOrder(
         o.order_number?.toString() === cleanCode ||
         o.id === orderCodeOrNumber;
       const orderPhone = (o.customer_phone || "").replace(/[^0-9]/g, "");
-      const matchPhone = orderPhone.includes(cleanPhone);
+      const matchPhone = orderPhone.endsWith(cleanPhone) || orderPhone.includes(cleanPhone);
       return matchCode && matchPhone;
     });
 
-    if (!found) {
+    return found ? { order: found, store: localStore } : null;
+  };
+
+  if (!isSupabaseConfigured()) {
+    const localMatch = matchLocalOrders();
+    if (!localMatch) {
       return {
         order: null,
         store: null,
         error: "No order matched that order number and phone combination. Please check your details.",
       };
     }
-
-    return { order: found, store: localStore, error: null };
+    return { order: localMatch.order, store: localMatch.store, error: null };
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
+  let scopedStoreId: string | undefined;
+  if (cleanSlug) {
+    const { data: slugStore } = await supabase
+      .from("stores")
+      .select("id")
+      .ilike("slug", escapeSqlLike(cleanSlug))
+      .maybeSingle();
+    if (slugStore?.id) {
+      scopedStoreId = slugStore.id;
+    }
+  }
+
   let query = supabase
     .from("orders")
     .select(`
       *,
       items:order_items(*)
     `)
-    .ilike("customer_phone", `%${cleanPhone}%`);
+    .ilike("customer_phone", `%${escapeSqlLike(cleanPhone.slice(-4))}%`);
 
-  if (cleanCode.startsWith("SN-")) {
-    query = query.ilike("order_code", cleanCode);
-  } else if (!isNaN(Number(cleanCode))) {
-    query = query.or(`order_number.eq.${cleanCode},order_code.ilike.%${cleanCode}%`);
-  } else {
-    query = query.or(`id.eq.${cleanCode},order_code.ilike.%${cleanCode}%`);
+  if (scopedStoreId) {
+    query = query.eq("store_id", scopedStoreId);
   }
 
-  const { data, error } = await query.maybeSingle();
+  if (isUuid(orderCodeOrNumber.trim())) {
+    query = query.eq("id", orderCodeOrNumber.trim());
+  } else if (/^\d+$/.test(cleanCode)) {
+    query = query.eq("order_number", Number(cleanCode));
+  } else {
+    query = query.ilike("order_code", escapeSqlLike(cleanCode));
+  }
 
-  if (error || !data) {
-    const orders = getLocalData<Order[]>(STORAGE_ORDERS, []);
-    const localStore = getLocalData<Store | null>(STORAGE_STORE, null);
+  const { data: candidates, error } = await query;
 
-    const found = orders.find((o) => {
-      const matchCode =
-        o.order_code?.toUpperCase() === cleanCode ||
-        o.order_number?.toString() === cleanCode ||
-        o.id === orderCodeOrNumber;
-      const orderPhone = (o.customer_phone || "").replace(/[^0-9]/g, "");
-      const matchPhone = orderPhone.includes(cleanPhone);
-      return matchCode && matchPhone;
-    });
+  const matchedRow = !error && Array.isArray(candidates)
+    ? candidates.find((row: any) => {
+        const digits = (row.customer_phone || "").replace(/[^0-9]/g, "");
+        return digits.endsWith(cleanPhone);
+      })
+    : null;
 
-    if (found) {
-      return { order: found, store: localStore, error: null };
+  if (!matchedRow) {
+    const localMatch = matchLocalOrders();
+    if (localMatch) {
+      return { order: localMatch.order, store: localMatch.store, error: null };
     }
 
     return {
@@ -1567,23 +1838,33 @@ export async function trackCustomerOrder(
     };
   }
 
-  // Fetch store info
   const { data: storeData } = await supabase
     .from("stores")
     .select("*")
-    .eq("id", data.store_id)
+    .eq("id", matchedRow.store_id)
     .maybeSingle();
 
-  return { order: data as Order, store: (storeData || null) as Store | null, error: null };
+  return { order: matchedRow as Order, store: (storeData || null) as Store | null, error: null };
 }
 
 function updateLocalCustomer(storeId: string, orderData: any) {
   const customers = getLocalData<Customer[]>(STORAGE_CUSTOMERS, []);
-  const idx = customers.findIndex((c) => c.name.toLowerCase() === orderData.customer_name.toLowerCase());
+  const phoneLast10 = (orderData.customer_phone || "").replace(/[^0-9]/g, "").slice(-10);
+  const idx = customers.findIndex((c) => {
+    const cDigits = (c.phone || "").replace(/[^0-9]/g, "");
+    if (phoneLast10 && cDigits.endsWith(phoneLast10)) return true;
+    if (orderData.customer_email && c.email && c.email.toLowerCase().trim() === orderData.customer_email.toLowerCase().trim()) {
+      return true;
+    }
+    return c.name.toLowerCase().trim() === (orderData.customer_name || "").toLowerCase().trim();
+  });
+
   if (idx !== -1) {
     customers[idx].total_orders += 1;
     customers[idx].total_spent += Number(orderData.total_amount);
     customers[idx].last_order_at = new Date().toISOString();
+    if (orderData.customer_phone) customers[idx].phone = orderData.customer_phone;
+    if (orderData.delivery_address) customers[idx].address = orderData.delivery_address;
   } else {
     customers.push({
       id: "cust-" + Date.now(),
@@ -1607,11 +1888,11 @@ function updateLocalCustomer(storeId: string, orderData: any) {
 // ==============================================================================
 
 export async function getStoreCustomers(storeId: string): Promise<Customer[]> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !isUuid(storeId)) {
     return getLocalData<Customer[]>(STORAGE_CUSTOMERS, []);
   }
 
-  const supabase = createClient();
+  const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from("customers")
     .select("*")
@@ -1626,11 +1907,26 @@ export async function getStoreCustomers(storeId: string): Promise<Customer[]> {
   return (data || []) as Customer[];
 }
 
-export async function getDashboardStats(storeId: string): Promise<{
+function toLocalDateKey(d: Date): string {
+  const yr = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const dy = String(d.getDate()).padStart(2, "0");
+  return `${yr}-${mo}-${dy}`;
+}
+
+export async function getDashboardStats(
+  storeId: string,
+  range: "7d" | "30d" | "all" = "7d"
+): Promise<{
   stats: DashboardStats;
   recentOrders: Order[];
   topProducts: Array<{ name: string; salesCount: number; revenue: number; image?: string }>;
   revenueChartData: Array<{ label: string; revenue: number; orders: number }>;
+  customerRetention: {
+    repeatRate: number;
+    avgLtv: number;
+    avgFrequencyDays: number | null;
+  };
 }> {
   const [orders, products, customers] = await Promise.all([
     getStoreOrders(storeId),
@@ -1638,17 +1934,51 @@ export async function getDashboardStats(storeId: string): Promise<{
     getStoreCustomers(storeId),
   ]);
 
-  const completedOrders = orders.filter((o) => o.status !== "cancelled");
-  const totalRevenue = completedOrders.reduce((sum, o) => sum + Number(o.total_amount), 0);
-  const totalOrders = orders.length;
+  const now = new Date();
+  const rangeStartMs =
+    range === "7d"
+      ? now.getTime() - 7 * 24 * 60 * 60 * 1000
+      : range === "30d"
+      ? now.getTime() - 30 * 24 * 60 * 60 * 1000
+      : 0;
+
+  const nonCancelledAll = orders.filter((o) => o.status !== "cancelled");
+  const scopedOrders = rangeStartMs
+    ? nonCancelledAll.filter((o) => new Date(o.created_at).getTime() >= rangeStartMs)
+    : nonCancelledAll;
+
+  const totalRevenue = scopedOrders.reduce((sum, o) => sum + Number(o.total_amount), 0);
+  const totalOrders = scopedOrders.length;
   const totalProducts = products.length;
   const totalCustomers = customers.length;
   const pendingOrdersCount = orders.filter((o) => o.status === "pending").length;
 
-  // Calculate top products based on actual order items
-  const productSalesMap = new Map<string, { name: string; salesCount: number; revenue: number; image?: string }>();
+  // Real period-over-period growth deltas when using 7d/30d
+  let revenueChangePercent = 0;
+  let ordersChangePercent = 0;
+  if (range !== "all") {
+    const windowMs = range === "7d" ? 7 * 86400_000 : 30 * 86400_000;
+    const prevStartMs = now.getTime() - 2 * windowMs;
+    const prevOrders = nonCancelledAll.filter((o) => {
+      const t = new Date(o.created_at).getTime();
+      return t >= prevStartMs && t < rangeStartMs;
+    });
+    const prevRev = prevOrders.reduce((s, o) => s + Number(o.total_amount), 0);
+    if (prevRev > 0) {
+      revenueChangePercent = Math.round(((totalRevenue - prevRev) / prevRev) * 1000) / 10;
+    } else if (totalRevenue > 0) {
+      revenueChangePercent = 100;
+    }
+    if (prevOrders.length > 0) {
+      ordersChangePercent = Math.round(((totalOrders - prevOrders.length) / prevOrders.length) * 1000) / 10;
+    } else if (totalOrders > 0) {
+      ordersChangePercent = 100;
+    }
+  }
 
-  orders.forEach((ord) => {
+  // Top products calculated from non-cancelled orders only
+  const productSalesMap = new Map<string, { name: string; salesCount: number; revenue: number; image?: string }>();
+  scopedOrders.forEach((ord) => {
     if (ord.items) {
       ord.items.forEach((it) => {
         const existing = productSalesMap.get(it.product_name) || {
@@ -1663,11 +1993,9 @@ export async function getDashboardStats(storeId: string): Promise<{
     }
   });
 
-  // Attach images from products table
   products.forEach((p) => {
     if (productSalesMap.has(p.name)) {
-      const it = productSalesMap.get(p.name)!;
-      it.image = p.image_url;
+      productSalesMap.get(p.name)!.image = p.image_url;
     }
   });
 
@@ -1675,25 +2003,62 @@ export async function getDashboardStats(storeId: string): Promise<{
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, 5);
 
-  // Group revenue by day for the last 7 days
+  // Chart buckets in local time
   const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const chartDays = range === "7d" ? 7 : range === "30d" ? 30 : 14;
   const revenueChartData: Array<{ label: string; revenue: number; orders: number }> = [];
 
-  const now = new Date();
-  for (let i = 6; i >= 0; i--) {
+  for (let i = chartDays - 1; i >= 0; i--) {
     const d = new Date(now);
     d.setDate(d.getDate() - i);
-    const dayName = days[d.getDay()];
-    const dateStr = d.toISOString().split("T")[0];
+    const label =
+      chartDays <= 7
+        ? days[d.getDay()]
+        : d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    const dateKey = toLocalDateKey(d);
 
-    const dayOrders = completedOrders.filter((o) => o.created_at.startsWith(dateStr));
+    const dayOrders = nonCancelledAll.filter((o) => {
+      const oKey = toLocalDateKey(new Date(o.created_at));
+      return oKey === dateKey;
+    });
     const dayRev = dayOrders.reduce((acc, o) => acc + Number(o.total_amount), 0);
 
     revenueChartData.push({
-      label: dayName,
+      label,
       revenue: dayRev,
       orders: dayOrders.length,
     });
+  }
+
+  // Real customer retention metrics
+  const repeatCustomers = customers.filter((c) => c.total_orders > 1).length;
+  const repeatRate =
+    customers.length > 0 ? Math.round((repeatCustomers / customers.length) * 1000) / 10 : 0;
+  const totalCustomerSpend = customers.reduce((s, c) => s + Number(c.total_spent || 0), 0);
+  const avgLtv = customers.length > 0 ? Math.round(totalCustomerSpend / customers.length) : 0;
+
+  let avgFrequencyDays: number | null = null;
+  const ordersByPhoneOrName = new Map<string, number[]>();
+  nonCancelledAll.forEach((o) => {
+    const key =
+      (o.customer_phone || "").replace(/[^0-9]/g, "").slice(-10) ||
+      o.customer_name.toLowerCase().trim();
+    if (!key) return;
+    const list = ordersByPhoneOrName.get(key) || [];
+    list.push(new Date(o.created_at).getTime());
+    ordersByPhoneOrName.set(key, list);
+  });
+  const gaps: number[] = [];
+  ordersByPhoneOrName.forEach((timestamps) => {
+    if (timestamps.length > 1) {
+      timestamps.sort((a, b) => a - b);
+      for (let i = 1; i < timestamps.length; i++) {
+        gaps.push((timestamps[i] - timestamps[i - 1]) / 86400_000);
+      }
+    }
+  });
+  if (gaps.length > 0) {
+    avgFrequencyDays = Math.round((gaps.reduce((a, b) => a + b, 0) / gaps.length) * 10) / 10;
   }
 
   return {
@@ -1703,12 +2068,17 @@ export async function getDashboardStats(storeId: string): Promise<{
       totalProducts,
       totalCustomers,
       pendingOrdersCount,
-      revenueChangePercent: orders.length > 0 ? 18.5 : 0,
-      ordersChangePercent: orders.length > 0 ? 12 : 0,
+      revenueChangePercent,
+      ordersChangePercent,
     },
     recentOrders: orders.slice(0, 5),
     topProducts,
     revenueChartData,
+    customerRetention: {
+      repeatRate,
+      avgLtv,
+      avgFrequencyDays,
+    },
   };
 }
 

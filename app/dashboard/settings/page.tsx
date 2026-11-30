@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  Settings as SettingsIcon,
   User,
   Store,
   Lock,
@@ -17,8 +16,6 @@ import {
   ShieldCheck,
   Loader2,
   Bell,
-  Mail,
-  Zap,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
 import { createClient } from "@/lib/supabase/client";
@@ -26,7 +23,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { store, user, refreshStore, loading: storeLoading } = useDashboard();
+  const { store, user, loading: storeLoading } = useDashboard();
 
   // Password state
   const [newPassword, setNewPassword] = useState("");
@@ -45,6 +42,7 @@ export default function SettingsPage() {
   const [emailSubscription, setEmailSubscription] = useState(true);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsSuccess, setPrefsSuccess] = useState(false);
+  const [prefsError, setPrefsError] = useState<string | null>(null);
 
   // Load preferences
   useEffect(() => {
@@ -69,6 +67,7 @@ export default function SettingsPage() {
     e.preventDefault();
     setSavingPrefs(true);
     setPrefsSuccess(false);
+    setPrefsError(null);
 
     try {
       const res = await fetch("/api/notifications/preferences", {
@@ -82,12 +81,16 @@ export default function SettingsPage() {
         }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPrefsSuccess(true);
         setTimeout(() => setPrefsSuccess(false), 3000);
+      } else {
+        setPrefsError(data.error || "Failed to save notification preferences.");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Save prefs error:", err);
+      setPrefsError(err?.message || "Network error saving notification preferences.");
     } finally {
       setSavingPrefs(false);
     }
@@ -246,7 +249,7 @@ export default function SettingsPage() {
             <span className="text-[10px] text-charcoal-400 uppercase font-semibold block mb-0.5">
               Store Name
             </span>
-            <span className="font-bold text-charcoal-900">{store?.name || "The Butter Room"}</span>
+            <span className="font-bold text-charcoal-900">{store?.name || "My Store"}</span>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200/70">
@@ -488,6 +491,13 @@ export default function SettingsPage() {
               <div className="text-xs font-bold text-stone-400 select-none">Always On</div>
             </div>
           </div>
+
+          {prefsError && (
+            <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{prefsError}</span>
+            </div>
+          )}
 
           <button
             type="submit"

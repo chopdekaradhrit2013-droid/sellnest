@@ -108,10 +108,14 @@ export default function ComponentLibrary21st({
   };
 
   const handleInstallPackClick = () => {
-    if (currentPlanId === "free") {
+    const restrictedComponent = RECOMMENDED_PACK
+      .map((id) => TRENDING_21ST_COMPONENTS.find((c) => c.id === id))
+      .find((c) => c && !canUseComponent(currentPlanId, c.requiredPlan));
+
+    if (restrictedComponent) {
       onUpgradeRequired?.(
-        "starter",
-        "Trending 5-Component Starter Pack"
+        restrictedComponent.requiredPlan === "pro" ? "pro" : "starter",
+        `Trending 5-Component Pack (includes ${restrictedComponent.name})`
       );
       return;
     }

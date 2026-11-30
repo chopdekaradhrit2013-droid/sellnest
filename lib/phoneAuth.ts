@@ -1,8 +1,9 @@
 /**
  * SellNest Phone & SMS OTP Verification Service
- * Powered by Twilio Verify v2 with automated local fallback
+ * Powered by Twilio Verify v2 with automated local dev fallback (never leaks OTPs or backdoors)
  */
 
+import crypto from "crypto";
 import { formatWhatsAppNumber } from "./utils";
 
 export interface SendOtpResult {
@@ -19,8 +20,15 @@ export interface VerifyOtpResult {
   message: string;
 }
 
-// In-memory store for simulated testing OTPs
-const simulatedOtpStore = new Map<string, { code: string; expiresAt: number }>();
+const MAX_SEND_PER_WINDOW = 5;
+const SEND_WINDOW_MS = 10 * 60 * 1000;
+const MAX_VERIFY_ATTEMPTS = 5;
+
+const simulatedOtpStore = new Map<
+  string,
+  { code: string; expiresAt: number; attempts: number }
+>();
+const sendRateLimitStore = new Map<string, { count: number; windowStart: number }>();
 
 export function normalizePhoneNumber(phone: string): string {
   const clean = formatWhatsAppNumber(phone);
@@ -37,6 +45,23 @@ export async function sendPhoneOtp(rawPhone: string): Promise<SendOtpResult> {
       status: "invalid_phone",
       message: "Please enter a valid mobile number with country code.",
     };
+  }
+
+  // Rate-limit OTP dispatches per phone number
+  const now = Date.now();
+  const rate = sendRateLimitStore.get(phone);
+  if (rate && now - rate.windowStart < SEND_WINDOW_MS) {
+    if (rate.count >= MAX_SEND_PER_WINDOW) {
+      return {
+        success: false,
+        service: "simulated",
+        status: "rate_limited",
+        message: "Too many OTP requests. Please wait a few minutes before trying again.",
+      };
+    }
+    rate.count += 1;
+  } else {
+    sendRateLimitStore.set(phone, { count: 1, windowStart: now });
   }
 
   const accountSid = process.env.TWILIO_ACCOUNT_SID?.trim();
@@ -76,25 +101,48 @@ export async function sendPhoneOtp(rawPhone: string): Promise<SendOtpResult> {
       }
 
       console.warn("Twilio Verify API notice:", data);
-      // If Twilio trial account restricts destination number, failover gracefully to dev simulation
-      if (data.code === 21608 || data.code === 21211 || data.code === 60200 || !res.ok) {
+      if (process.env.NODE_ENV !== "production" && (data.code === 21608 || data.code === 21211 || data.code === 60200 || !res.ok)) {
         return createSimulatedOtp(phone, data.message || "Twilio trial restriction");
       }
+
+      return {
+        success: false,
+        service: "twilio",
+        status: "failed",
+        message: data.message || "Failed to send verification code via SMS.",
+      };
     } catch (err: any) {
       console.error("Twilio send OTP network error:", err);
-      return createSimulatedOtp(phone, err.message);
+      if (process.env.NODE_ENV !== "production") {
+        return createSimulatedOtp(phone, err.message);
+      }
+      return {
+        success: false,
+        service: "twilio",
+        status: "failed",
+        message: "Failed to dispatch verification SMS. Please try again.",
+      };
     }
   }
 
-  // 2. Simulated OTP Fallback (Instant Dev Mode)
+  if (process.env.NODE_ENV === "production") {
+    return {
+      success: false,
+      service: "twilio",
+      status: "unconfigured",
+      message: "SMS verification provider is not configured.",
+    };
+  }
+
+  // 2. Simulated OTP Fallback (Dev mode only, never exposes code in HTTP response)
   return createSimulatedOtp(phone);
 }
 
 export async function verifyPhoneOtp(rawPhone: string, code: string): Promise<VerifyOtpResult> {
   const phone = normalizePhoneNumber(rawPhone);
-  const cleanCode = (code || "").trim();
+  const cleanCode = (typeof code === "string" ? code : "").trim();
 
-  if (!cleanCode || cleanCode.length < 4) {
+  if (!phone || !cleanCode || cleanCode.length < 4 || cleanCode.length > 8) {
     return {
       success: false,
       status: "failed",
@@ -136,15 +184,10 @@ export async function verifyPhoneOtp(rawPhone: string, code: string): Promise<Ve
         };
       }
 
-      // Check if simulated OTP matches (for trial testing)
-      const simulated = simulatedOtpStore.get(phone);
-      if (simulated && simulated.code === cleanCode) {
-        simulatedOtpStore.delete(phone);
-        return {
-          success: true,
-          status: "approved",
-          message: "Phone number verified successfully (Test Mode).",
-        };
+      // Check simulated OTP fallback only in non-production when not expired and within attempt limit
+      if (process.env.NODE_ENV !== "production") {
+        const simResult = checkSimulatedOtp(phone, cleanCode);
+        if (simResult) return simResult;
       }
 
       return {
@@ -154,12 +197,60 @@ export async function verifyPhoneOtp(rawPhone: string, code: string): Promise<Ve
       };
     } catch (err: any) {
       console.error("Twilio verification check error:", err);
+      if (process.env.NODE_ENV !== "production") {
+        const simResult = checkSimulatedOtp(phone, cleanCode);
+        if (simResult) return simResult;
+      }
+      return {
+        success: false,
+        status: "failed",
+        message: "Verification service error. Please try again.",
+      };
     }
   }
 
-  // 2. Simulated Check
+  if (process.env.NODE_ENV === "production") {
+    return {
+      success: false,
+      status: "failed",
+      message: "SMS verification provider is not configured.",
+    };
+  }
+
+  // 2. Simulated Check (Dev mode only, strictly validates stored non-expired OTP)
+  const simResult = checkSimulatedOtp(phone, cleanCode);
+  if (simResult) return simResult;
+
+  return {
+    success: false,
+    status: "failed",
+    message: "Invalid or expired verification code. Please request a new code.",
+  };
+}
+
+function checkSimulatedOtp(phone: string, cleanCode: string): VerifyOtpResult | null {
   const stored = simulatedOtpStore.get(phone);
-  if (cleanCode === "123456" || (stored && stored.code === cleanCode && Date.now() < stored.expiresAt)) {
+  if (!stored) return null;
+
+  if (Date.now() >= stored.expiresAt) {
+    simulatedOtpStore.delete(phone);
+    return {
+      success: false,
+      status: "failed",
+      message: "Verification code expired. Please request a new code.",
+    };
+  }
+
+  if (stored.attempts >= MAX_VERIFY_ATTEMPTS) {
+    simulatedOtpStore.delete(phone);
+    return {
+      success: false,
+      status: "failed",
+      message: "Too many failed attempts. Please request a new verification code.",
+    };
+  }
+
+  if (stored.code === cleanCode) {
     simulatedOtpStore.delete(phone);
     return {
       success: true,
@@ -168,18 +259,16 @@ export async function verifyPhoneOtp(rawPhone: string, code: string): Promise<Ve
     };
   }
 
-  return {
-    success: false,
-    status: "failed",
-    message: "Invalid code. Use the 6-digit code received or 123456 in test mode.",
-  };
+  stored.attempts += 1;
+  return null;
 }
 
 function createSimulatedOtp(phone: string, reason?: string): SendOtpResult {
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const code = crypto.randomInt(100000, 1000000).toString();
   simulatedOtpStore.set(phone, {
     code,
     expiresAt: Date.now() + 10 * 60 * 1000,
+    attempts: 0,
   });
 
   console.info(`[SellNest OTP Simulation] Phone: ${phone} | OTP: ${code} (Reason: ${reason || "Simulated"})`);
@@ -188,7 +277,6 @@ function createSimulatedOtp(phone: string, reason?: string): SendOtpResult {
     success: true,
     service: "simulated",
     status: "pending",
-    message: `Verification code sent to ${phone}. (Test code: ${code} or 123456)`,
+    message: `Verification code sent to ${phone}. Check server console in development mode.`,
   };
 }
-

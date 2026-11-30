@@ -66,8 +66,11 @@ export default function AdminEmailLogsPage() {
       });
 
       const data = await res.json();
-      if (!res.ok || data.error) {
-        setTestResult({ type: "error", text: data.error || "Failed to trigger test email." });
+      if (!res.ok || data.error || data.success === false) {
+        setTestResult({
+          type: "error",
+          text: data.error || data.message || "Failed to trigger test email.",
+        });
       } else {
         setTestResult({
           type: "success",

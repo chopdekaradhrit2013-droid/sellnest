@@ -325,7 +325,7 @@ export default function AdminStoresPage() {
                             <div className="font-bold text-charcoal-950 flex items-center gap-1.5">
                               {store.name}
                               {isModerated && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-black text-red-700 bg-red-100 px-1.5 py-0.2 rounded">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-black text-red-700 bg-red-100 px-1.5 py-0.5 rounded">
                                   Moderated
                                 </span>
                               )}
@@ -442,7 +442,7 @@ export default function AdminStoresPage() {
                             </a>
                           )}
 
-                          {isModerated ? (
+                          {isModerated || !store.is_published ? (
                             <button
                               onClick={() => handleOpenModerationModal(store, "restore")}
                               className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition"
@@ -532,15 +532,18 @@ export default function AdminStoresPage() {
               </div>
             </div>
 
-            {/* Moderation Details if Suspended */}
-            {detailStore.is_suspended && (
+            {/* Moderation Details if Suspended or Unpublished with Note */}
+            {(detailStore.is_suspended || detailStore.moderation_note) && (
               <div className="p-3.5 bg-red-50 rounded-2xl border border-red-200 space-y-1">
                 <p className="text-[11px] font-black uppercase tracking-wider text-red-700 flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  Store Moderation Status: Suspended
+                  Store Moderation Status: {detailStore.is_suspended ? "Suspended" : "Unpublished"}
                 </p>
                 <p className="text-xs text-red-900">
-                  <strong>Reason:</strong> {detailStore.suspension_reason || "Admin moderation action taken."}
+                  <strong>Reason:</strong>{" "}
+                  {detailStore.suspension_reason ||
+                    detailStore.moderation_note ||
+                    "Admin moderation action taken."}
                 </p>
               </div>
             )}

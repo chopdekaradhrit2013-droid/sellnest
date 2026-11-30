@@ -13,7 +13,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const range = (searchParams.get("range") || "7d") as "7d" | "30d" | "all";
+    const rawRange = searchParams.get("range") || "7d";
+    const range: "7d" | "30d" | "all" =
+      rawRange === "30d" || rawRange === "all" ? rawRange : "7d";
 
     const analytics = await getPlatformAnalytics(range);
     return NextResponse.json({ success: true, analytics });

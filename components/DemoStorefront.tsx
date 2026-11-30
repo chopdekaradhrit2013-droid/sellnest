@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Search,
   ShoppingBag,
@@ -12,10 +12,6 @@ import {
   Plus,
   Minus,
   X,
-  Filter,
-  Check,
-  ChevronRight,
-  ExternalLink,
 } from "lucide-react";
 import { BAKERY_PRODUCTS, BakeryProduct } from "@/data/sampleData";
 import { formatINR } from "@/lib/utils";
@@ -35,8 +31,21 @@ export function DemoStorefront() {
   });
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [showWhatsAppModal, setShowWhatsAppModal] = useState<boolean>(false);
+  const [simSentSuccess, setSimSentSuccess] = useState<boolean>(false);
   const [customerName, setCustomerName] = useState<string>("Priya Sharma");
   const [customerAddress, setCustomerAddress] = useState<string>("Indiranagar 12th Main, Bengaluru");
+
+  useEffect(() => {
+    if (!isCartOpen && !showWhatsAppModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsCartOpen(false);
+        setShowWhatsAppModal(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isCartOpen, showWhatsAppModal]);
 
   // Filter products
   const filteredProducts = useMemo(() => {
@@ -261,7 +270,7 @@ export function DemoStorefront() {
                 <ShoppingBag className="w-3.5 h-3.5" />
                 <span>Cart</span>
                 {totalCartCount > 0 && (
-                  <span className="ml-1 bg-white text-purple-900 px-1.5 py-0.2 rounded-full font-bold text-[10px]">
+                  <span className="ml-1 bg-white text-purple-900 px-1.5 py-0.5 rounded-full font-bold text-[10px]">
                     {totalCartCount}
                   </span>
                 )}
@@ -305,12 +314,12 @@ export function DemoStorefront() {
                           />
                           <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
                             {prod.isBestseller && (
-                              <span className="text-[10px] font-bold tracking-wider uppercase bg-amber-500 text-white px-2 py-0.5 rounded-md shadow-xs">
+                              <span className="text-[10px] font-bold tracking-wider uppercase bg-amber-500 text-white px-2 py-0.5 rounded-md shadow-sm">
                                 Bestseller
                               </span>
                             )}
                             {prod.isEggless && (
-                              <span className="text-[10px] font-bold tracking-wider uppercase bg-emerald-600 text-white px-2 py-0.5 rounded-md shadow-xs">
+                              <span className="text-[10px] font-bold tracking-wider uppercase bg-emerald-600 text-white px-2 py-0.5 rounded-md shadow-sm">
                                 100% Eggless
                               </span>
                             )}
@@ -351,7 +360,7 @@ export function DemoStorefront() {
                           <button
                             type="button"
                             onClick={() => addToCart(prod.id)}
-                            className="inline-flex items-center gap-1 bg-stone-900 hover:bg-black text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition-all active:scale-95 shadow-xs"
+                            className="inline-flex items-center gap-1 bg-stone-900 hover:bg-black text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition-all active:scale-95 shadow-sm"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>Add</span>
@@ -361,7 +370,7 @@ export function DemoStorefront() {
                             <button
                               type="button"
                               onClick={() => removeFromCart(prod.id)}
-                              className="w-7 h-7 rounded-lg bg-white hover:bg-stone-100 flex items-center justify-center font-bold text-xs shadow-xs text-purple-900 transition-colors"
+                              className="w-7 h-7 rounded-lg bg-white hover:bg-stone-100 flex items-center justify-center font-bold text-xs shadow-sm text-purple-900 transition-colors"
                               aria-label="Decrease quantity"
                             >
                               <Minus className="w-3 h-3" />
@@ -372,7 +381,7 @@ export function DemoStorefront() {
                             <button
                               type="button"
                               onClick={() => addToCart(prod.id)}
-                              className="w-7 h-7 rounded-lg bg-white hover:bg-stone-100 flex items-center justify-center font-bold text-xs shadow-xs text-purple-900 transition-colors"
+                              className="w-7 h-7 rounded-lg bg-white hover:bg-stone-100 flex items-center justify-center font-bold text-xs shadow-sm text-purple-900 transition-colors"
                               aria-label="Increase quantity"
                             >
                               <Plus className="w-3 h-3" />
@@ -428,7 +437,10 @@ export function DemoStorefront() {
 
       {/* Cart Drawer / Slide-over Modal */}
       {isCartOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-end bg-charcoal-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-end bg-charcoal-950/60 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setIsCartOpen(false)}
+        >
           <div
             className="w-full max-w-md h-full bg-white shadow-2xl flex flex-col justify-between overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
@@ -542,7 +554,13 @@ export function DemoStorefront() {
 
       {/* WhatsApp Message Preview Modal */}
       {showWhatsAppModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/60 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => {
+            setShowWhatsAppModal(false);
+            setSimSentSuccess(false);
+          }}
+        >
           <div
             className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-stone-200 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
@@ -604,14 +622,14 @@ export function DemoStorefront() {
               </div>
 
               <div className="space-y-2">
+                {simSentSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">
+                    Demo preview prepared! On a live SellNest store, clicking this launches WhatsApp with your pre-filled order message.
+                  </div>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    alert(
-                      "Demo simulation: In production, this opens WhatsApp with your pre-formatted order message to The Butter Room's WhatsApp business number!"
-                    );
-                    setShowWhatsAppModal(false);
-                  }}
+                  onClick={() => setSimSentSuccess(true)}
                   className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-3 rounded-xl shadow-sm transition-all"
                 >
                   <MessageCircle className="w-4 h-4" />
@@ -619,7 +637,10 @@ export function DemoStorefront() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowWhatsAppModal(false)}
+                  onClick={() => {
+                    setShowWhatsAppModal(false);
+                    setSimSentSuccess(false);
+                  }}
                   className="w-full text-xs font-semibold text-charcoal-500 hover:text-charcoal-800 py-1.5 text-center"
                 >
                   Continue Browsing Store

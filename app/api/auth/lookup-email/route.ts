@@ -1,10 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { escapeSqlLike } from "@/lib/utils";
+
+const lookupRateMap = new Map<string, { count: number; windowStart: number }>();
 
 export async function POST(request: NextRequest) {
   try {
-    const { identifier } = await request.json();
+    const ip =
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      request.headers.get("x-real-ip") ||
+      "unknown";
+    const now = Date.now();
+    const rate = lookupRateMap.get(ip);
+    if (rate && now - rate.windowStart < 60_000) {
+      if (rate.count >= 30) {
+        return NextResponse.json(
+          { error: "Too many lookup attempts. Please wait a minute and try again." },
+          { status: 429 }
+        );
+      }
+      rate.count += 1;
+    } else {
+      lookupRateMap.set(ip, { count: 1, windowStart: now });
+    }
+
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+    }
+
+    const identifier = body?.identifier;
 
     if (!identifier || typeof identifier !== "string") {
       return NextResponse.json(
@@ -18,6 +46,13 @@ export async function POST(request: NextRequest) {
     // If identifier is already an email address, return directly
     if (trimmed.includes("@")) {
       return NextResponse.json({ email: trimmed, isEmail: true });
+    }
+
+    if (!/^[a-z0-9_-]{3,30}$/.test(trimmed)) {
+      return NextResponse.json(
+        { error: "Please enter a valid username or registered email address." },
+        { status: 400 }
+      );
     }
 
     if (!isSupabaseConfigured()) {
@@ -36,11 +71,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ email: rpcEmail, isEmail: false });
     }
 
-    // 2. Fallback to direct query on profiles table
-    const { data: profile, error: profileError } = await supabase
+    // 2. Fallback to direct query on profiles table with escaped LIKE wildcards
+    const { data: profile } = await supabase
       .from("profiles")
       .select("email")
-      .ilike("username", trimmed)
+      .ilike("username", escapeSqlLike(trimmed))
       .maybeSingle();
 
     if (profile && profile.email) {
@@ -58,4 +93,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-

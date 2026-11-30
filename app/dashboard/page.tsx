@@ -7,18 +7,11 @@ import {
   ShoppingBag,
   Package,
   Users,
-  ArrowRight,
   Plus,
   ExternalLink,
-  Clock,
   Sparkles,
-  CheckCircle2,
-  AlertCircle,
   Eye,
-  Store,
-  ChevronRight,
   Loader2,
-  RefreshCw,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
 import { getDashboardStats, populateSampleDataIfEmpty } from "@/lib/dashboardService";
@@ -49,7 +42,10 @@ export default function DashboardOverviewPage() {
   const [seeding, setSeeding] = useState(false);
 
   const loadData = async () => {
-    if (!store?.id) return;
+    if (!store?.id) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await getDashboardStats(store.id);
@@ -64,8 +60,10 @@ export default function DashboardOverviewPage() {
   useEffect(() => {
     if (store?.id) {
       loadData();
+    } else if (!storeLoading) {
+      setLoading(false);
     }
-  }, [store?.id]);
+  }, [store?.id, storeLoading]);
 
   const handleSeedSampleData = async () => {
     if (!store?.id) return;
@@ -89,8 +87,27 @@ export default function DashboardOverviewPage() {
     );
   }
 
+  if (!store) {
+    return (
+      <div className="py-20 text-center space-y-3">
+        <p className="text-sm font-bold text-charcoal-900">No store found for this account.</p>
+        <p className="text-xs text-charcoal-500">
+          Sign in with your seller account or configure your store details in My Store.
+        </p>
+        <Link
+          href="/dashboard/store"
+          className="inline-flex items-center gap-1.5 bg-purple-700 text-white text-xs font-semibold px-4 py-2 rounded-xl"
+        >
+          Go to My Store
+        </Link>
+      </div>
+    );
+  }
+
   const { stats, recentOrders, topProducts, revenueChartData } = statsData;
   const isBrandNewStore = stats.totalProducts === 0 && stats.totalOrders === 0;
+  const storeSlug = store.slug || user?.username || "mystore";
+  const periodRevenue = revenueChartData.reduce((sum, d) => sum + (Number(d.revenue) || 0), 0);
 
   // Find max revenue for chart normalization
   const maxRevenue = Math.max(...revenueChartData.map((d) => d.revenue), 1000);
@@ -102,20 +119,26 @@ export default function DashboardOverviewPage() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-bold text-charcoal-950 tracking-tight">
-              {store?.name || "My Store"}
+              {store.name || "My Store"}
             </h1>
-            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-              🟢 Taking Orders
-            </span>
+            {store.is_published !== false ? (
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                🟢 Taking Orders
+              </span>
+            ) : (
+              <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                📝 Unpublished Draft
+              </span>
+            )}
           </div>
           <p className="text-xs sm:text-sm text-charcoal-600 mt-1">
             Store URL:{" "}
             <Link
-              href={`/store/${store?.slug}`}
+              href={`/store/${storeSlug}`}
               target="_blank"
               className="font-mono text-purple-700 font-bold hover:underline inline-flex items-center gap-1"
             >
-              sellnest.store/{store?.slug} <ExternalLink className="w-3 h-3" />
+              sellnest.store/{storeSlug} <ExternalLink className="w-3 h-3" />
             </Link>
           </p>
         </div>
@@ -129,7 +152,7 @@ export default function DashboardOverviewPage() {
             <span>Add Product</span>
           </Link>
           <Link
-            href={`/store/${store?.slug}`}
+            href={`/store/${storeSlug}`}
             target="_blank"
             className="inline-flex items-center gap-1.5 bg-white hover:bg-stone-50 text-charcoal-800 font-semibold text-xs px-4 py-2.5 rounded-xl border border-stone-200 shadow-subtle transition-all"
           >
@@ -144,7 +167,7 @@ export default function DashboardOverviewPage() {
         <div className="rounded-3xl bg-gradient-to-br from-purple-50 via-white to-amber-50/40 p-6 sm:p-8 border border-purple-200/80 shadow-card">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-purple-700 bg-white px-3 py-1 rounded-full border border-purple-200 shadow-xs inline-block">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-purple-700 bg-white px-3 py-1 rounded-full border border-purple-200 shadow-sm inline-block">
                 ✨ Ready to launch
               </span>
               <h2 className="text-xl sm:text-2xl font-bold text-charcoal-950">
@@ -302,7 +325,7 @@ export default function DashboardOverviewPage() {
                   return (
                     <div key={item.label} className="flex-1 flex flex-col items-center gap-2 group h-full justify-end">
                       {/* Tooltip on hover */}
-                      <div className="text-[10px] font-bold text-charcoal-800 opacity-0 group-hover:opacity-100 transition-opacity bg-stone-100 px-1.5 py-0.5 rounded shadow-xs whitespace-nowrap">
+                      <div className="text-[10px] font-bold text-charcoal-800 opacity-0 group-hover:opacity-100 transition-opacity bg-stone-100 px-1.5 py-0.5 rounded shadow-sm whitespace-nowrap">
                         {formatINR(item.revenue)}
                       </div>
 
@@ -328,7 +351,7 @@ export default function DashboardOverviewPage() {
               <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-xs text-charcoal-500">
                 <span>Calculated from live orders</span>
                 <span className="font-semibold text-charcoal-800">
-                  Total in period: {formatINR(stats.totalRevenue)}
+                  Total in period: {formatINR(periodRevenue)}
                 </span>
               </div>
             </div>

@@ -1,25 +1,19 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, Suspense } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Search,
   Package,
   CheckCircle2,
-  Clock,
-  Truck,
-  Phone,
   MessageCircle,
   ArrowLeft,
   AlertCircle,
   Loader2,
-  Calendar,
-  MapPin,
   XCircle,
-  Store as StoreIcon,
 } from "lucide-react";
-import { Order, OrderStatus } from "@/lib/types";
+import { OrderStatus } from "@/lib/types";
 import { formatINR, getWhatsAppUrl } from "@/lib/utils";
 
 const STATUS_STEPS: Array<{ id: OrderStatus; label: string; desc: string }> = [
@@ -41,7 +35,7 @@ function GlobalTrackContent() {
   const [trackedOrder, setTrackedOrder] = useState<any | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleTrack = async (e?: React.FormEvent) => {
+  const handleTrack = useCallback(async (e?: React.FormEvent) => {
     e?.preventDefault();
     setErrorMsg(null);
 
@@ -70,7 +64,7 @@ function GlobalTrackContent() {
       if (!res.ok || !data.success) {
         setErrorMsg(
           data.error ||
-            "No order found matching this order number and mobile combination. Please verify your details."
+          "No order found matching this order number and mobile combination. Please verify your details."
         );
         setTrackedOrder(null);
       } else {
@@ -82,12 +76,14 @@ function GlobalTrackContent() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [orderQuery, phoneQuery]);
 
   useEffect(() => {
     if (initialOrder && initialPhone) {
       handleTrack();
     }
+    // Only auto-trigger when URL query parameters arrive
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialOrder, initialPhone]);
 
   const currentStepIdx = trackedOrder
@@ -111,7 +107,7 @@ function GlobalTrackContent() {
 
       <main className="max-w-2xl mx-auto px-4 sm:px-6 py-10 space-y-8">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center mx-auto shadow-xs">
+          <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center mx-auto shadow-sm">
             <Package className="w-6 h-6" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-zinc-950">
@@ -122,7 +118,7 @@ function GlobalTrackContent() {
           </p>
         </div>
 
-        <div className="bg-white p-6 sm:p-7 rounded-3xl border border-zinc-200 shadow-xs space-y-4">
+        <div className="bg-white p-6 sm:p-7 rounded-3xl border border-zinc-200 shadow-sm space-y-4">
           <form onSubmit={handleTrack} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
@@ -157,7 +153,7 @@ function GlobalTrackContent() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4 rounded-xl text-white font-semibold text-xs flex items-center justify-center gap-2 bg-zinc-950 hover:bg-zinc-800 transition-colors shadow-xs disabled:opacity-50"
+              className="w-full py-3 px-4 rounded-xl text-white font-semibold text-xs flex items-center justify-center gap-2 bg-zinc-950 hover:bg-zinc-800 transition-colors shadow-sm disabled:opacity-50"
             >
               {loading ? (
                 <>
@@ -210,7 +206,17 @@ function GlobalTrackContent() {
             </div>
 
             {/* Stepper */}
-            {trackedOrder.status !== "cancelled" && (
+            {trackedOrder.status === "cancelled" ? (
+              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex items-start gap-3">
+                <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-xs sm:text-sm">Order Cancelled</p>
+                  <p className="text-xs text-rose-800 mt-0.5">
+                    This order has been cancelled. Contact the store on WhatsApp below if you have questions.
+                  </p>
+                </div>
+              </div>
+            ) : (
               <div className="grid grid-cols-4 gap-2 text-center relative py-2">
                 <div className="absolute top-4 left-[12%] right-[12%] h-0.5 bg-zinc-200 -z-0" />
                 <div
@@ -225,9 +231,8 @@ function GlobalTrackContent() {
                   return (
                     <div key={step.id} className="relative z-10 flex flex-col items-center">
                       <div
-                        className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
-                          isDone ? "bg-purple-600 text-white" : "bg-zinc-100 text-zinc-400 border border-zinc-200"
-                        }`}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${isDone ? "bg-purple-600 text-white" : "bg-zinc-100 text-zinc-400 border border-zinc-200"
+                          }`}
                       >
                         {isDone ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
                       </div>
@@ -261,7 +266,7 @@ function GlobalTrackContent() {
                 href={getWhatsAppUrl(trackedOrder.store.whatsapp_number)}
                 target="_blank"
                 rel="noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-white font-semibold text-xs bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-xs"
+                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-white font-semibold text-xs bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm"
               >
                 <MessageCircle className="w-4 h-4" />
                 <span>Contact {trackedOrder.store.name} on WhatsApp</span>
@@ -288,4 +293,5 @@ export default function GlobalTrackPage() {
     </Suspense>
   );
 }
+
 

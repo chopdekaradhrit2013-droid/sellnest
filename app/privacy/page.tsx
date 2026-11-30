@@ -183,7 +183,7 @@ export default function PrivacyPolicyPage() {
               SellNest uses essential, first-party cookies necessary for platform operation:
             </p>
             <ul className="list-disc pl-5 space-y-1 text-charcoal-600">
-              <li><code>sellnest_admin_session</code>: Encrypted, HTTP-only cookie for administrator authorization.</li>
+              <li><code>sellnest_admin_session</code>: HMAC-SHA256 signed, HTTP-only cookie for administrator authorization.</li>
               <li>Supabase Authentication tokens for managing active seller login states.</li>
             </ul>
             <p>We do not use invasive third-party cross-site tracking cookies.</p>

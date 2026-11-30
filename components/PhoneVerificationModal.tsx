@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { X, ShieldCheck, CheckCircle2, AlertCircle, Loader2, Phone, ArrowRight, RefreshCw } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { X, ShieldCheck, CheckCircle2, AlertCircle, Loader2, ArrowRight } from "lucide-react";
 
 interface PhoneVerificationModalProps {
   isOpen: boolean;
@@ -19,18 +19,41 @@ export function PhoneVerificationModal({
   title = "Verify Your Mobile Number",
 }: PhoneVerificationModalProps) {
   const [step, setStep] = useState<"phone" | "otp" | "success">("phone");
-  const [phone, setPhone] = useState(initialPhone);
+  const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
+  const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (initialPhone) {
-      setPhone(initialPhone.replace(/[^0-9]/g, ""));
+    if (!isOpen) {
+      setStep("phone");
+      setOtp("");
+      setErrorMessage(null);
+      setInfoMessage(null);
+      setCountdown(0);
+      if (closeTimeoutRef.current) {
+        clearTimeout(closeTimeoutRef.current);
+        closeTimeoutRef.current = null;
+      }
+      return;
     }
-  }, [initialPhone]);
+
+    const digits = (initialPhone || "").replace(/[^0-9]/g, "");
+    const localDigits = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits.slice(-10);
+    setPhone(localDigits);
+  }, [isOpen, initialPhone]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -39,6 +62,8 @@ export function PhoneVerificationModal({
   }, [countdown]);
 
   if (!isOpen) return null;
+
+  const fullFormattedPhone = phone.length === 10 ? `+91${phone}` : phone;
 
   const handleSendOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -50,14 +75,14 @@ export function PhoneVerificationModal({
       const res = await fetch("/api/auth/phone/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify({ phone: fullFormattedPhone }),
       });
       const data = await res.json();
 
       if (res.ok && data.success) {
         setStep("otp");
         setCountdown(45);
-        setInfoMessage(data.message || `Code sent to ${phone}`);
+        setInfoMessage(data.message || `Code sent to +91 ${phone}`);
       } else {
         setErrorMessage(data.error || "Failed to send verification code.");
       }
@@ -77,14 +102,14 @@ export function PhoneVerificationModal({
       const res = await fetch("/api/auth/phone/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, code: otp }),
+        body: JSON.stringify({ phone: fullFormattedPhone, code: otp }),
       });
       const data = await res.json();
 
       if (res.ok && data.success) {
         setStep("success");
-        setTimeout(() => {
-          onVerified(phone);
+        closeTimeoutRef.current = setTimeout(() => {
+          onVerified(fullFormattedPhone);
           onClose();
         }, 1200);
       } else {
@@ -98,7 +123,10 @@ export function PhoneVerificationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/60 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={onClose}
+    >
       <div
         className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-stone-200/90 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
@@ -170,7 +198,7 @@ export function PhoneVerificationModal({
               <button
                 type="submit"
                 disabled={loading || phone.length < 10}
-                className="w-full py-2.5 px-4 rounded-xl text-white font-semibold text-xs flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-xs disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-xl text-white font-semibold text-xs flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
               >
                 {loading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -208,7 +236,7 @@ export function PhoneVerificationModal({
               <button
                 type="submit"
                 disabled={loading || otp.length < 4}
-                className="w-full py-2.5 px-4 rounded-xl text-white font-semibold text-xs flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-xs disabled:opacity-50"
+                className="w-full py-2.5 px-4 rounded-xl text-white font-semibold text-xs flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm disabled:opacity-50"
               >
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Verify Code</span>}
               </button>

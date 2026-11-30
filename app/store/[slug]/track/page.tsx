@@ -7,9 +7,6 @@ import {
   Search,
   Package,
   CheckCircle2,
-  Clock,
-  Truck,
-  Phone,
   MessageCircle,
   ArrowLeft,
   AlertCircle,
@@ -17,11 +14,9 @@ import {
   Calendar,
   MapPin,
   XCircle,
-  Store as StoreIcon,
   Gift,
-  Heart,
 } from "lucide-react";
-import { Order, Store, OrderStatus } from "@/lib/types";
+import { Store, OrderStatus } from "@/lib/types";
 import { formatINR, getWhatsAppUrl } from "@/lib/utils";
 import { getStoreBySlug } from "@/lib/dashboardService";
 
@@ -45,15 +40,16 @@ function OrderTrackingContent() {
   const [phoneQuery, setPhoneQuery] = useState(initialPhone);
 
   const [loading, setLoading] = useState(false);
-  const [searched, setSearched] = useState(false);
   const [trackedOrder, setTrackedOrder] = useState<any | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadStore() {
       if (slug) {
-        const { store: sData } = await getStoreBySlug(slug, true);
-        setStore(sData);
+        const { store: sData, isUnpublished } = await getStoreBySlug(slug, false);
+        if (sData && !isUnpublished) {
+          setStore(sData);
+        }
       }
     }
     loadStore();
@@ -76,13 +72,12 @@ function OrderTrackingContent() {
     }
 
     setLoading(true);
-    setSearched(true);
 
     try {
       const res = await fetch(
         `/api/orders/track?order=${encodeURIComponent(cleanOrder)}&phone=${encodeURIComponent(
           cleanPhone
-        )}`
+        )}&slug=${encodeURIComponent(slug)}`
       );
       const data = await res.json();
 

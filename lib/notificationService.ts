@@ -16,9 +16,20 @@ import {
   renderUpgradeRequestReceivedEmail,
   renderUpgradeApprovedEmail,
   renderUpgradeRejectedEmail,
-  renderSubscriptionExpiringEmail,
 } from "./emailTemplates";
-import { PAYMENT_CONFIG } from "./paymentConfig";
+import {
+  getRegisteredServerSupabaseClient,
+  readServerJsonFile,
+  writeServerJsonFile,
+} from "./runtimeBridge";
+
+async function getNotificationSupabaseClient() {
+  if (typeof window === "undefined") {
+    const serverClient = await getRegisteredServerSupabaseClient();
+    if (serverClient) return serverClient;
+  }
+  return createClient();
+}
 
 const STORAGE_NOTIFICATIONS = "sellnest_in_app_notifications";
 const STORAGE_NOTIFICATION_PREFS = "sellnest_notification_preferences";
@@ -69,22 +80,58 @@ let memoryNotifications: AppNotification[] = [
 let memoryPreferences: Record<string, NotificationPreferences> = {};
 
 function getLocalNotifications(): AppNotification[] {
-  if (typeof window !== "undefined") {
-    try {
-      const stored = localStorage.getItem(STORAGE_NOTIFICATIONS);
-      if (stored) return JSON.parse(stored);
-    } catch {}
+  if (typeof window === "undefined") {
+    const parsed = readServerJsonFile<AppNotification[]>(STORAGE_NOTIFICATIONS);
+    if (Array.isArray(parsed)) {
+      memoryNotifications = parsed;
+      return parsed;
+    }
+    return memoryNotifications;
   }
+  try {
+    const stored = localStorage.getItem(STORAGE_NOTIFICATIONS);
+    if (stored) return JSON.parse(stored);
+  } catch {}
   return memoryNotifications;
 }
 
 function saveLocalNotifications(notifications: AppNotification[]) {
-  memoryNotifications = notifications;
-  if (typeof window !== "undefined") {
-    try {
-      localStorage.setItem(STORAGE_NOTIFICATIONS, JSON.stringify(notifications.slice(0, 200)));
-    } catch {}
+  const trimmed = notifications.slice(0, 200);
+  memoryNotifications = trimmed;
+  if (typeof window === "undefined") {
+    writeServerJsonFile(STORAGE_NOTIFICATIONS, trimmed);
+    return;
   }
+  try {
+    localStorage.setItem(STORAGE_NOTIFICATIONS, JSON.stringify(trimmed));
+  } catch {}
+}
+
+function getLocalPreferencesMap(): Record<string, NotificationPreferences> {
+  if (typeof window === "undefined") {
+    const parsed = readServerJsonFile<Record<string, NotificationPreferences>>(STORAGE_NOTIFICATION_PREFS);
+    if (parsed && typeof parsed === "object") {
+      memoryPreferences = parsed;
+      return parsed;
+    }
+    return memoryPreferences;
+  }
+  try {
+    const stored = localStorage.getItem(STORAGE_NOTIFICATION_PREFS);
+    if (stored) return JSON.parse(stored);
+  } catch {}
+  return memoryPreferences;
+}
+
+function saveLocalPreferencesMap(map: Record<string, NotificationPreferences>) {
+  memoryPreferences = map;
+  if (typeof window === "undefined") {
+    writeServerJsonFile(STORAGE_NOTIFICATION_PREFS, map);
+    return;
+  }
+  try {
+    localStorage.setItem(STORAGE_NOTIFICATION_PREFS, JSON.stringify(map));
+  } catch {}
 }
 
 // ------------------------------------------------------------------------------
@@ -106,9 +153,8 @@ export async function createNotification(input: {
   const notifId = "notif-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
   const now = new Date().toISOString();
 
-  // Check idempotency in memory
   if (input.idempotency_key) {
-    const existing = memoryNotifications.find((n) => n.idempotency_key === input.idempotency_key);
+    const existing = getLocalNotifications().find((n) => n.idempotency_key === input.idempotency_key);
     if (existing) {
       return existing;
     }
@@ -130,7 +176,6 @@ export async function createNotification(input: {
     created_at: now,
   };
 
-  // Add to local list
   const current = getLocalNotifications();
   current.unshift(newNotif);
   saveLocalNotifications(current);
@@ -140,7 +185,7 @@ export async function createNotification(input: {
   }
 
   try {
-    const supabase = createClient();
+    const supabase = await getNotificationSupabaseClient();
     const { data, error } = await supabase
       .from("notifications")
       .insert({
@@ -175,18 +220,20 @@ export async function getNotificationsForUser(
   recipientId: string,
   recipientType: NotificationRecipientType = "seller"
 ): Promise<AppNotification[]> {
-  if (!isSupabaseConfigured()) {
-    const all = getLocalNotifications();
-    return all.filter((n) => {
+  const filterLocal = (all: AppNotification[]) =>
+    all.filter((n) => {
       if (recipientType === "admin") {
         return n.recipient_type === "admin";
       }
-      return n.recipient_id === recipientId || n.recipient_type === recipientType;
+      return n.recipient_id === recipientId && n.recipient_type === recipientType;
     });
+
+  if (!isSupabaseConfigured()) {
+    return filterLocal(getLocalNotifications());
   }
 
   try {
-    const supabase = createClient();
+    const supabase = await getNotificationSupabaseClient();
     let query = supabase
       .from("notifications")
       .select("*")
@@ -196,31 +243,28 @@ export async function getNotificationsForUser(
     if (recipientType === "admin") {
       query = query.eq("recipient_type", "admin");
     } else {
-      query = query.eq("recipient_id", recipientId);
+      query = query.eq("recipient_id", recipientId).eq("recipient_type", recipientType);
     }
 
     const { data, error } = await query;
     if (error || !data || data.length === 0) {
-      const all = getLocalNotifications();
-      return all.filter((n) => {
-        if (recipientType === "admin") return n.recipient_type === "admin";
-        return n.recipient_id === recipientId || n.recipient_type === recipientType;
-      });
+      return filterLocal(getLocalNotifications());
     }
 
     return data as AppNotification[];
   } catch {
-    const all = getLocalNotifications();
-    return all.filter((n) => {
-      if (recipientType === "admin") return n.recipient_type === "admin";
-      return n.recipient_id === recipientId || n.recipient_type === recipientType;
-    });
+    return filterLocal(getLocalNotifications());
   }
 }
 
-export async function markNotificationAsRead(notificationId: string): Promise<void> {
+export async function markNotificationAsRead(
+  notificationId: string,
+  ownerId?: string
+): Promise<void> {
   const all = getLocalNotifications();
-  const idx = all.findIndex((n) => n.id === notificationId);
+  const idx = all.findIndex(
+    (n) => n.id === notificationId && (!ownerId || n.recipient_id === ownerId)
+  );
   const now = new Date().toISOString();
 
   if (idx !== -1) {
@@ -232,11 +276,15 @@ export async function markNotificationAsRead(notificationId: string): Promise<vo
   if (!isSupabaseConfigured()) return;
 
   try {
-    const supabase = createClient();
-    await supabase
+    const supabase = await getNotificationSupabaseClient();
+    let query = supabase
       .from("notifications")
       .update({ is_read: true, read_at: now })
       .eq("id", notificationId);
+    if (ownerId) {
+      query = query.eq("recipient_id", ownerId);
+    }
+    await query;
   } catch (err) {
     console.warn("Mark read Supabase warning:", err);
   }
@@ -253,7 +301,7 @@ export async function markAllNotificationsAsRead(
     if (recipientType === "admin" && n.recipient_type === "admin") {
       n.is_read = true;
       n.read_at = now;
-    } else if (n.recipient_id === recipientId) {
+    } else if (n.recipient_id === recipientId && n.recipient_type === recipientType) {
       n.is_read = true;
       n.read_at = now;
     }
@@ -263,13 +311,13 @@ export async function markAllNotificationsAsRead(
   if (!isSupabaseConfigured()) return;
 
   try {
-    const supabase = createClient();
+    const supabase = await getNotificationSupabaseClient();
     let query = supabase.from("notifications").update({ is_read: true, read_at: now });
 
     if (recipientType === "admin") {
       query = query.eq("recipient_type", "admin");
     } else {
-      query = query.eq("recipient_id", recipientId);
+      query = query.eq("recipient_id", recipientId).eq("recipient_type", recipientType);
     }
     await query;
   } catch (err) {
@@ -292,12 +340,14 @@ export async function getSellerNotificationPreferences(sellerId: string): Promis
     updated_at: new Date().toISOString(),
   };
 
+  const prefsMap = getLocalPreferencesMap();
+
   if (!isSupabaseConfigured()) {
-    return memoryPreferences[sellerId] || defaultPrefs;
+    return prefsMap[sellerId] || defaultPrefs;
   }
 
   try {
-    const supabase = createClient();
+    const supabase = await getNotificationSupabaseClient();
     const { data, error } = await supabase
       .from("notification_preferences")
       .select("*")
@@ -305,12 +355,12 @@ export async function getSellerNotificationPreferences(sellerId: string): Promis
       .maybeSingle();
 
     if (error || !data) {
-      return memoryPreferences[sellerId] || defaultPrefs;
+      return prefsMap[sellerId] || defaultPrefs;
     }
 
     return data as NotificationPreferences;
   } catch {
-    return memoryPreferences[sellerId] || defaultPrefs;
+    return prefsMap[sellerId] || defaultPrefs;
   }
 }
 
@@ -322,17 +372,20 @@ export async function updateSellerNotificationPreferences(
   const updated: NotificationPreferences = {
     ...current,
     ...updates,
+    seller_id: sellerId,
     updated_at: new Date().toISOString(),
   };
 
-  memoryPreferences[sellerId] = updated;
+  const prefsMap = getLocalPreferencesMap();
+  prefsMap[sellerId] = updated;
+  saveLocalPreferencesMap(prefsMap);
 
   if (!isSupabaseConfigured()) {
     return updated;
   }
 
   try {
-    const supabase = createClient();
+    const supabase = await getNotificationSupabaseClient();
     const { data, error } = await supabase
       .from("notification_preferences")
       .upsert(
@@ -384,23 +437,25 @@ export async function notifyNewOrder(params: {
   items: Array<{ product_name: string; quantity: number; unit_price: number }>;
 }) {
   const idempotencyBase = `order-created-${params.orderCode}`;
+  const prefs = await getSellerNotificationPreferences(params.sellerId);
 
   // 1. Seller in-app notification
-  await createNotification({
-    recipient_id: params.sellerId,
-    recipient_type: "seller",
-    type: "order.created",
-    title: `🎉 New Customer Order (#${params.orderCode})`,
-    message: `${params.customerName} ordered ${params.items.length} item(s) totaling ₹${params.totalAmount.toLocaleString("en-IN")}.`,
-    link: "/dashboard/orders",
-    entity_type: "order",
-    entity_id: params.orderCode,
-    idempotency_key: `notif-${idempotencyBase}`,
-  });
+  if (prefs.in_app_notifications) {
+    await createNotification({
+      recipient_id: params.sellerId,
+      recipient_type: "seller",
+      type: "order.created",
+      title: `🎉 New Customer Order (#${params.orderCode})`,
+      message: `${params.customerName} ordered ${params.items.length} item(s) totaling ₹${params.totalAmount.toLocaleString("en-IN")}.`,
+      link: "/dashboard/orders",
+      entity_type: "order",
+      entity_id: params.orderCode,
+      idempotency_key: `notif-${idempotencyBase}`,
+    });
+  }
 
   // 2. Seller email notification (if enabled in preferences)
   if (params.sellerEmail) {
-    const prefs = await getSellerNotificationPreferences(params.sellerId);
     if (prefs.email_new_orders) {
       const emailContent = renderNewOrderSellerEmail({
         sellerName: params.sellerName || "Seller",
@@ -465,9 +520,10 @@ export async function notifyOrderStatusChanged(params: {
   totalAmount?: number;
 }) {
   const idempotencyBase = `order-status-${params.orderCode}-${params.newStatus}`;
+  const prefs = await getSellerNotificationPreferences(params.sellerId);
 
   // Seller notification for important changes (e.g. cancellation)
-  if (params.newStatus === "cancelled") {
+  if (params.newStatus === "cancelled" && prefs.in_app_notifications) {
     await createNotification({
       recipient_id: params.sellerId,
       recipient_type: "seller",
@@ -481,8 +537,8 @@ export async function notifyOrderStatusChanged(params: {
     });
   }
 
-  // Customer status email
-  if (params.customerEmail && params.customerEmail.includes("@")) {
+  // Customer status email (respect seller email_order_status preference)
+  if (prefs.email_order_status && params.customerEmail && params.customerEmail.includes("@")) {
     const emailContent = renderOrderStatusUpdateCustomerEmail({
       customerName: params.customerName,
       storeName: params.storeName,
@@ -629,24 +685,25 @@ export async function notifyUpgradeReviewed(params: {
   amount?: number;
   rejectionReason?: string;
 }) {
-  const idempotencyBase = `upgrade-reviewed-${params.sellerId}-${params.planName}-${params.action}-${Date.now()}`;
+  const idempotencyBase = `upgrade-reviewed-${params.sellerId}-${params.planName}-${params.action}-${params.invoiceNumber || "rev"}`;
+  const prefs = await getSellerNotificationPreferences(params.sellerId);
 
   if (params.action === "approved") {
-    // In-app notification
-    await createNotification({
-      recipient_id: params.sellerId,
-      recipient_type: "seller",
-      type: "upgrade.approved",
-      title: `🚀 ${params.planName} Plan Activated!`,
-      message: `Your payment was verified. Your storefront ${params.storeName} is now on the ${params.planName} plan.`,
-      link: "/dashboard/billing",
-      entity_type: "subscription",
-      entity_id: params.planName,
-      idempotency_key: `notif-${idempotencyBase}`,
-    });
+    if (prefs.in_app_notifications) {
+      await createNotification({
+        recipient_id: params.sellerId,
+        recipient_type: "seller",
+        type: "upgrade.approved",
+        title: `🚀 ${params.planName} Plan Activated!`,
+        message: `Your payment was verified. Your storefront ${params.storeName} is now on the ${params.planName} plan.`,
+        link: "/dashboard/billing",
+        entity_type: "subscription",
+        entity_id: params.planName,
+        idempotency_key: `notif-${idempotencyBase}`,
+      });
+    }
 
-    // Email
-    if (params.sellerEmail) {
+    if (params.sellerEmail && prefs.email_subscription) {
       const emailContent = renderUpgradeApprovedEmail({
         sellerName: params.sellerName,
         storeName: params.storeName,
@@ -666,21 +723,21 @@ export async function notifyUpgradeReviewed(params: {
       });
     }
   } else {
-    // In-app notification
-    await createNotification({
-      recipient_id: params.sellerId,
-      recipient_type: "seller",
-      type: "upgrade.rejected",
-      title: `Upgrade Verification Notice`,
-      message: `Your upgrade request for ${params.planName} could not be verified: ${params.rejectionReason || "Reference mismatch"}.`,
-      link: "/dashboard/billing",
-      entity_type: "subscription",
-      entity_id: params.planName,
-      idempotency_key: `notif-${idempotencyBase}`,
-    });
+    if (prefs.in_app_notifications) {
+      await createNotification({
+        recipient_id: params.sellerId,
+        recipient_type: "seller",
+        type: "upgrade.rejected",
+        title: `Upgrade Verification Notice`,
+        message: `Your upgrade request for ${params.planName} could not be verified: ${params.rejectionReason || "Reference mismatch"}.`,
+        link: "/dashboard/billing",
+        entity_type: "subscription",
+        entity_id: params.planName,
+        idempotency_key: `notif-${idempotencyBase}`,
+      });
+    }
 
-    // Email
-    if (params.sellerEmail) {
+    if (params.sellerEmail && prefs.email_subscription) {
       const emailContent = renderUpgradeRejectedEmail({
         sellerName: params.sellerName,
         storeName: params.storeName,
@@ -709,19 +766,24 @@ export async function notifyProductOutOfStock(params: {
   productName: string;
   productId: string;
 }) {
+  const prefs = await getSellerNotificationPreferences(params.sellerId);
+  if (!prefs.in_app_notifications && !prefs.email_stock_alerts) return;
+
   const idempotencyBase = `stock-zero-${params.productId}-${new Date().toISOString().slice(0, 10)}`;
 
-  await createNotification({
-    recipient_id: params.sellerId,
-    recipient_type: "seller",
-    type: "product.out_of_stock",
-    title: `⚠️ Product Out of Stock`,
-    message: `"${params.productName}" has reached zero inventory and will show as out of stock to customers.`,
-    link: "/dashboard/products",
-    entity_type: "product",
-    entity_id: params.productId,
-    idempotency_key: `notif-${idempotencyBase}`,
-  });
+  if (prefs.in_app_notifications) {
+    await createNotification({
+      recipient_id: params.sellerId,
+      recipient_type: "seller",
+      type: "product.out_of_stock",
+      title: `⚠️ Product Out of Stock`,
+      message: `"${params.productName}" has reached zero inventory and will show as out of stock to customers.`,
+      link: "/dashboard/products",
+      entity_type: "product",
+      entity_id: params.productId,
+      idempotency_key: `notif-${idempotencyBase}`,
+    });
+  }
 }
 
 /**

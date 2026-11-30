@@ -11,12 +11,30 @@ import {
   getStoreProducts,
   getStoreOrders,
   getAllUpgradeRequests,
-  getBillingInvoices,
   getStoreSubscription,
-  changeStorePlan,
 } from "./dashboardService";
 import { PAYMENT_CONFIG } from "./paymentConfig";
-import { PLANS, PlanId, getPlanConfig } from "./plans";
+import { PlanId } from "./plans";
+import {
+  getRegisteredServerSupabaseClient,
+  readServerJsonFile,
+  writeServerJsonFile,
+} from "./runtimeBridge";
+
+async function getAdminSupabaseClient() {
+  if (typeof window === "undefined") {
+    const serverClient = await getRegisteredServerSupabaseClient();
+    if (serverClient) return serverClient;
+  }
+  return createClient();
+}
+
+function toLocalDateKey(d: Date): string {
+  const yr = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const dy = String(d.getDate()).padStart(2, "0");
+  return `${yr}-${mo}-${dy}`;
+}
 
 // LocalStorage & Cache keys for admin data in fallback mode
 const STORAGE_ADMIN_SELLERS = "sellnest_admin_sellers";
@@ -28,6 +46,11 @@ const serverCache: Record<string, any> = {};
 
 function getAdminData<T>(key: string, defaultValue: T): T {
   if (typeof window === "undefined") {
+    const parsed = readServerJsonFile<T>(key);
+    if (parsed !== undefined) {
+      serverCache[key] = parsed;
+      return parsed;
+    }
     if (serverCache[key] !== undefined) return serverCache[key];
     return defaultValue;
   }
@@ -43,6 +66,7 @@ function getAdminData<T>(key: string, defaultValue: T): T {
 function setAdminData<T>(key: string, value: T): void {
   if (typeof window === "undefined") {
     serverCache[key] = value;
+    writeServerJsonFile(key, value);
     return;
   }
   try {
@@ -342,9 +366,8 @@ export async function getAdminOverviewStats(): Promise<AdminOverviewStats> {
   const paidSubscribers = activeStarterSubscribers + activeProSubscribers;
   const conversionRate = totalSellers > 0 ? (paidSubscribers / totalSellers) * 100 : 0;
 
-  // Base subscription revenue computed from active paid plans (₹99 for starter, ₹199 for pro)
-  const totalVerifiedRevenue =
-    activeStarterSubscribers * 99 + activeProSubscribers * 199 + verifiedRevenueFromRequests;
+  // Use actual verified revenue from approved payment requests (no double counting)
+  const totalVerifiedRevenue = verifiedRevenueFromRequests;
 
   return {
     totalSellers,
@@ -376,7 +399,7 @@ export async function getAllSellers(filters?: {
     sellers = getAdminData<SellerAdminView[]>(STORAGE_ADMIN_SELLERS, SAMPLE_SELLERS);
   } else {
     try {
-      const supabase = createClient();
+      const supabase = await getAdminSupabaseClient();
       const { data: profiles, error } = await supabase
         .from("profiles")
         .select(`
@@ -489,7 +512,7 @@ export async function suspendSeller(
 
   const now = new Date().toISOString();
 
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sellerId)) {
     const sellers = getAdminData<SellerAdminView[]>(STORAGE_ADMIN_SELLERS, SAMPLE_SELLERS);
     const idx = sellers.findIndex((s) => s.id === sellerId);
     if (idx === -1) return { success: false, error: "Seller not found." };
@@ -525,18 +548,26 @@ export async function suspendSeller(
   }
 
   try {
-    const supabase = createClient();
-    await supabase
+    const supabase = await getAdminSupabaseClient();
+    const { data: updatedProfile, error: profErr } = await supabase
       .from("profiles")
       .update({
         is_suspended: true,
         suspended_reason: reason.trim(),
         suspended_at: now,
       })
-      .eq("id", sellerId);
+      .eq("id", sellerId)
+      .select("id, full_name")
+      .maybeSingle();
 
-    // Suspend their stores
-    await supabase
+    if (profErr) {
+      return { success: false, error: profErr.message };
+    }
+    if (!updatedProfile) {
+      return { success: false, error: "Seller profile not found or permission denied." };
+    }
+
+    const { error: storeErr } = await supabase
       .from("stores")
       .update({
         is_suspended: true,
@@ -544,11 +575,16 @@ export async function suspendSeller(
       })
       .eq("seller_id", sellerId);
 
+    if (storeErr) {
+      return { success: false, error: storeErr.message };
+    }
+
     await logAdminAction({
       admin_email: adminEmail,
       action: "seller.suspend",
       target_type: "seller",
       target_id: sellerId,
+      target_name: updatedProfile.full_name,
       reason: reason.trim(),
     });
 
@@ -562,7 +598,7 @@ export async function reactivateSeller(
   sellerId: string,
   adminEmail: string
 ): Promise<{ success: boolean; error: string | null }> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sellerId)) {
     const sellers = getAdminData<SellerAdminView[]>(STORAGE_ADMIN_SELLERS, SAMPLE_SELLERS);
     const idx = sellers.findIndex((s) => s.id === sellerId);
     if (idx === -1) return { success: false, error: "Seller not found." };
@@ -597,17 +633,26 @@ export async function reactivateSeller(
   }
 
   try {
-    const supabase = createClient();
-    await supabase
+    const supabase = await getAdminSupabaseClient();
+    const { data: updatedProfile, error: profErr } = await supabase
       .from("profiles")
       .update({
         is_suspended: false,
         suspended_reason: null,
         suspended_at: null,
       })
-      .eq("id", sellerId);
+      .eq("id", sellerId)
+      .select("id, full_name")
+      .maybeSingle();
 
-    await supabase
+    if (profErr) {
+      return { success: false, error: profErr.message };
+    }
+    if (!updatedProfile) {
+      return { success: false, error: "Seller profile not found or permission denied." };
+    }
+
+    const { error: storeErr } = await supabase
       .from("stores")
       .update({
         is_suspended: false,
@@ -615,11 +660,16 @@ export async function reactivateSeller(
       })
       .eq("seller_id", sellerId);
 
+    if (storeErr) {
+      return { success: false, error: storeErr.message };
+    }
+
     await logAdminAction({
       admin_email: adminEmail,
       action: "seller.reactivate",
       target_type: "seller",
       target_id: sellerId,
+      target_name: updatedProfile.full_name,
       reason: "Account reactivated by administrator.",
     });
 
@@ -643,7 +693,7 @@ export async function getAllStores(filters?: {
     stores = getAdminData<StoreAdminView[]>(STORAGE_ADMIN_STORES, SAMPLE_STORES);
   } else {
     try {
-      const supabase = createClient();
+      const supabase = await getAdminSupabaseClient();
       const { data: dbStores, error } = await supabase
         .from("stores")
         .select(`
@@ -723,7 +773,7 @@ export async function unpublishStore(
     return { success: false, error: "A moderation reason is required to unpublish a store." };
   }
 
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storeId)) {
     const stores = getAdminData<StoreAdminView[]>(STORAGE_ADMIN_STORES, SAMPLE_STORES);
     const idx = stores.findIndex((s) => s.id === storeId);
     if (idx === -1) return { success: false, error: "Store not found." };
@@ -745,20 +795,30 @@ export async function unpublishStore(
   }
 
   try {
-    const supabase = createClient();
-    await supabase
+    const supabase = await getAdminSupabaseClient();
+    const { data: updatedStore, error: storeErr } = await supabase
       .from("stores")
       .update({
         is_published: false,
         moderation_note: reason.trim(),
       })
-      .eq("id", storeId);
+      .eq("id", storeId)
+      .select("id, name")
+      .maybeSingle();
+
+    if (storeErr) {
+      return { success: false, error: storeErr.message };
+    }
+    if (!updatedStore) {
+      return { success: false, error: "Store not found or permission denied." };
+    }
 
     await logAdminAction({
       admin_email: adminEmail,
       action: "store.unpublish",
       target_type: "store",
       target_id: storeId,
+      target_name: updatedStore.name,
       reason: reason.trim(),
     });
 
@@ -772,7 +832,7 @@ export async function restoreStore(
   storeId: string,
   adminEmail: string
 ): Promise<{ success: boolean; error: string | null }> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseConfigured() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storeId)) {
     const stores = getAdminData<StoreAdminView[]>(STORAGE_ADMIN_STORES, SAMPLE_STORES);
     const idx = stores.findIndex((s) => s.id === storeId);
     if (idx === -1) return { success: false, error: "Store not found." };
@@ -796,8 +856,8 @@ export async function restoreStore(
   }
 
   try {
-    const supabase = createClient();
-    await supabase
+    const supabase = await getAdminSupabaseClient();
+    const { data: updatedStore, error: storeErr } = await supabase
       .from("stores")
       .update({
         is_published: true,
@@ -805,13 +865,23 @@ export async function restoreStore(
         moderation_note: null,
         suspension_reason: null,
       })
-      .eq("id", storeId);
+      .eq("id", storeId)
+      .select("id, name")
+      .maybeSingle();
+
+    if (storeErr) {
+      return { success: false, error: storeErr.message };
+    }
+    if (!updatedStore) {
+      return { success: false, error: "Store not found or permission denied." };
+    }
 
     await logAdminAction({
       admin_email: adminEmail,
       action: "store.restore",
       target_type: "store",
       target_id: storeId,
+      target_name: updatedStore.name,
       reason: "Store restored by administrator after review.",
     });
 
@@ -843,27 +913,25 @@ export async function getPlatformAnalytics(timeRange: "7d" | "30d" | "all" = "7d
   const paidSellers = planDistribution.starter + planDistribution.pro;
   const conversionRate = totalSellers > 0 ? (paidSellers / totalSellers) * 100 : 0;
 
-  // Chart data points
-  const daysCount = timeRange === "7d" ? 7 : timeRange === "30d" ? 30 : 12;
+  // Chart data points (local calendar date alignment)
+  const daysCount = timeRange === "7d" ? 7 : timeRange === "30d" ? 30 : 90;
   const chartData: Array<{ label: string; sellers: number; stores: number; revenue: number }> = [];
 
   const now = new Date();
   for (let i = daysCount - 1; i >= 0; i--) {
     const d = new Date(now);
     d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split("T")[0];
+    const dateKey = toLocalDateKey(d);
     const label = d.toLocaleDateString("en-IN", {
       month: "short",
       day: "numeric",
     });
 
-    // Count registrations on that day
-    const daySellers = sellers.filter((s) => s.created_at.startsWith(dateStr)).length;
-    const dayStores = stores.filter((s) => s.created_at.startsWith(dateStr)).length;
+    const daySellers = sellers.filter((s) => toLocalDateKey(new Date(s.created_at)) === dateKey).length;
+    const dayStores = stores.filter((s) => toLocalDateKey(new Date(s.created_at)) === dateKey).length;
 
-    // Revenue only from verified approved requests on that date
     const dayRevenue = approvedRequests
-      .filter((r) => (r.activated_at || r.created_at).startsWith(dateStr))
+      .filter((r) => toLocalDateKey(new Date(r.activated_at || r.created_at)) === dateKey)
       .reduce((sum, r) => sum + Number(r.amount), 0);
 
     chartData.push({
@@ -874,14 +942,13 @@ export async function getPlatformAnalytics(timeRange: "7d" | "30d" | "all" = "7d
     });
   }
 
-  // Monthly revenue breakdown
-  const monthlyRevenue = approvedRequests.reduce((sum, r) => sum + Number(r.amount), 0) +
-    (planDistribution.starter * 99) + (planDistribution.pro * 199);
+  // Verified revenue from approved payment requests (without double counting)
+  const totalVerifiedRevenue = approvedRequests.reduce((sum, r) => sum + Number(r.amount), 0);
 
   return {
     planDistribution,
     conversionRate: Number(conversionRate.toFixed(1)),
-    totalVerifiedRevenue: monthlyRevenue,
+    totalVerifiedRevenue,
     chartData,
     summary: {
       totalSellers,
@@ -927,7 +994,7 @@ export async function logAdminAction(input: {
   }
 
   try {
-    const supabase = createClient();
+    const supabase = await getAdminSupabaseClient();
     const { data } = await supabase
       .from("admin_audit_logs")
       .insert({
@@ -943,7 +1010,11 @@ export async function logAdminAction(input: {
       .select()
       .single();
 
-    return (data || newLog) as AdminAuditLog;
+    if (data) return data as AdminAuditLog;
+    const logs = getAdminData<AdminAuditLog[]>(STORAGE_ADMIN_AUDIT_LOGS, INITIAL_AUDIT_LOGS);
+    logs.unshift(newLog);
+    setAdminData(STORAGE_ADMIN_AUDIT_LOGS, logs);
+    return newLog;
   } catch {
     const logs = getAdminData<AdminAuditLog[]>(STORAGE_ADMIN_AUDIT_LOGS, INITIAL_AUDIT_LOGS);
     logs.unshift(newLog);
@@ -959,7 +1030,7 @@ export async function getAdminAuditLogs(limit = 100): Promise<AdminAuditLog[]> {
   }
 
   try {
-    const supabase = createClient();
+    const supabase = await getAdminSupabaseClient();
     const { data, error } = await supabase
       .from("admin_audit_logs")
       .select("*")
@@ -988,7 +1059,7 @@ export async function getPlatformSettings(): Promise<PlatformSettings> {
   }
 
   try {
-    const supabase = createClient();
+    const supabase = await getAdminSupabaseClient();
     const { data, error } = await supabase
       .from("platform_settings")
       .select("*")
@@ -1009,16 +1080,49 @@ export async function updatePlatformSettings(
   adminEmail: string
 ): Promise<{ success: boolean; settings: PlatformSettings | null; error: string | null }> {
   const current = await getPlatformSettings();
+  const safeUpdates: Partial<PlatformSettings> = {};
+  if (typeof updates.platform_name === "string" && updates.platform_name.trim()) {
+    safeUpdates.platform_name = updates.platform_name.trim();
+  }
+  if (typeof updates.support_email === "string" && updates.support_email.trim()) {
+    safeUpdates.support_email = updates.support_email.trim();
+  }
+  if (typeof updates.processing_promise_hours === "number") {
+    safeUpdates.processing_promise_hours = updates.processing_promise_hours;
+  }
+  if (typeof updates.maintenance_mode === "boolean") {
+    safeUpdates.maintenance_mode = updates.maintenance_mode;
+  }
+  if (updates.plan_pricing && typeof updates.plan_pricing === "object") {
+    safeUpdates.plan_pricing = {
+      free: 0,
+      starter: Math.max(0, Number(updates.plan_pricing.starter) || current.plan_pricing.starter),
+      pro: Math.max(0, Number(updates.plan_pricing.pro) || current.plan_pricing.pro),
+    };
+  }
+  if (updates.plan_limits && typeof updates.plan_limits === "object") {
+    safeUpdates.plan_limits = {
+      free: Math.max(1, Number(updates.plan_limits.free) || current.plan_limits.free),
+      starter: Math.max(1, Number(updates.plan_limits.starter) || current.plan_limits.starter),
+      pro: updates.plan_limits.pro === null ? null : Math.max(1, Number(updates.plan_limits.pro) || 1000),
+    };
+  }
+  if (Array.isArray(updates.payment_instructions)) {
+    safeUpdates.payment_instructions = updates.payment_instructions
+      .filter((i) => typeof i === "string" && i.trim())
+      .map((i) => i.trim());
+  }
+
   const updated: PlatformSettings = {
     ...current,
-    ...updates,
+    ...safeUpdates,
     updated_at: new Date().toISOString(),
     updated_by: adminEmail,
   };
 
-  if (!isSupabaseConfigured()) {
-    setAdminData(STORAGE_ADMIN_SETTINGS, updated);
+  setAdminData(STORAGE_ADMIN_SETTINGS, updated);
 
+  if (!isSupabaseConfigured()) {
     await logAdminAction({
       admin_email: adminEmail,
       action: "settings.update",
@@ -1026,14 +1130,14 @@ export async function updatePlatformSettings(
       target_id: "default",
       target_name: "Platform Configuration",
       reason: "Platform settings updated by administrator.",
-      metadata: updates,
+      metadata: safeUpdates,
     });
 
     return { success: true, settings: updated, error: null };
   }
 
   try {
-    const supabase = createClient();
+    const supabase = await getAdminSupabaseClient();
     const { data, error } = await supabase
       .from("platform_settings")
       .upsert(

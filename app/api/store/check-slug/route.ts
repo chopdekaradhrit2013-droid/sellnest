@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateSlug } from "@/lib/slugUtils";
-import { createClient } from "@supabase/supabase-js";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { createServiceRoleSupabaseClient } from "@/lib/supabase/server";
+import { MAKER_STORIES } from "@/data/sampleData";
+import { escapeSqlLike } from "@/lib/utils";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -18,13 +24,19 @@ export async function GET(request: NextRequest) {
 
   const cleanSlug = validation.cleanSlug;
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  // Check demo/showcase handles unless editing that demo store
+  const isShowcaseTaken =
+    MAKER_STORIES.some((m) => m.handle.toLowerCase() === cleanSlug) &&
+    currentStoreId !== "demo-store-1";
+  if (isShowcaseTaken) {
+    return NextResponse.json({
+      available: false,
+      cleanSlug,
+      error: `The handle "${cleanSlug}" is already taken by another store.`,
+    });
+  }
 
-  if (!supabaseUrl || !supabaseKey) {
-    // Demo fallback: check against reserved handles
+  if (!isSupabaseConfigured()) {
     return NextResponse.json({
       available: true,
       cleanSlug,
@@ -33,27 +45,31 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const supabase = createClient(supabaseUrl, supabaseKey);
+    const supabase = await createServiceRoleSupabaseClient();
     let query = supabase
       .from("stores")
       .select("id, slug")
-      .ilike("slug", cleanSlug);
+      .ilike("slug", escapeSqlLike(cleanSlug));
 
-    if (currentStoreId) {
+    if (currentStoreId && UUID_REGEX.test(currentStoreId)) {
       query = query.neq("id", currentStoreId);
     }
 
-    const { data, error } = await query.maybeSingle();
+    const { data, error } = await query.limit(1);
 
     if (error) {
       console.error("Error checking slug availability:", error);
-      return NextResponse.json({
-        available: true,
-        cleanSlug,
-      });
+      return NextResponse.json(
+        {
+          available: false,
+          cleanSlug,
+          error: "Unable to verify handle availability right now.",
+        },
+        { status: 500 }
+      );
     }
 
-    if (data) {
+    if (data && data.length > 0) {
       return NextResponse.json({
         available: false,
         cleanSlug,
@@ -68,10 +84,13 @@ export async function GET(request: NextRequest) {
     });
   } catch (err: any) {
     console.error("Check slug exception:", err);
-    return NextResponse.json({
-      available: true,
-      cleanSlug,
-    });
+    return NextResponse.json(
+      {
+        available: false,
+        cleanSlug,
+        error: "Unable to verify handle availability right now.",
+      },
+      { status: 500 }
+    );
   }
 }
-

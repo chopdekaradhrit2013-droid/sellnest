@@ -3,13 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  BarChart3,
-  TrendingUp,
-  ShoppingBag,
-  Users,
-  Calendar,
   AlertCircle,
-  Package,
   Loader2,
   ArrowRight,
   Sparkles,
@@ -39,10 +33,13 @@ export default function AnalyticsPage() {
 
   useEffect(() => {
     async function loadStats() {
-      if (!store?.id) return;
+      if (!store?.id) {
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
-        const data = await getDashboardStats(store.id);
+        const data = await getDashboardStats(store.id, timeRange);
         setStatsData(data);
       } catch (e) {
         console.error("Failed to load analytics:", e);
@@ -53,14 +50,30 @@ export default function AnalyticsPage() {
 
     if (store?.id) {
       loadStats();
+    } else if (!storeLoading) {
+      setLoading(false);
     }
-  }, [store?.id]);
+  }, [store?.id, storeLoading, timeRange]);
 
   if (storeLoading || loading) {
     return (
       <div className="py-20 flex flex-col items-center justify-center">
         <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-3" />
         <p className="text-xs font-semibold text-charcoal-500">Calculating real-time analytics...</p>
+      </div>
+    );
+  }
+
+  if (!store) {
+    return (
+      <div className="py-20 text-center space-y-3">
+        <p className="text-sm font-bold text-charcoal-900">Store not found.</p>
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-1.5 bg-purple-700 text-white text-xs font-semibold px-4 py-2 rounded-xl"
+        >
+          Back to Overview
+        </Link>
       </div>
     );
   }
@@ -98,7 +111,7 @@ export default function AnalyticsPage() {
             type="button"
             onClick={() => setTimeRange("7d")}
             className={`px-3 py-1.5 rounded-lg transition-all ${
-              timeRange === "7d" ? "bg-white text-charcoal-900 shadow-xs" : "hover:text-charcoal-900"
+              timeRange === "7d" ? "bg-white text-charcoal-900 shadow-sm" : "hover:text-charcoal-900"
             }`}
           >
             Last 7 Days
@@ -107,7 +120,7 @@ export default function AnalyticsPage() {
             type="button"
             onClick={() => setTimeRange("30d")}
             className={`px-3 py-1.5 rounded-lg transition-all ${
-              timeRange === "30d" ? "bg-white text-charcoal-900 shadow-xs" : "hover:text-charcoal-900"
+              timeRange === "30d" ? "bg-white text-charcoal-900 shadow-sm" : "hover:text-charcoal-900"
             }`}
           >
             Last 30 Days
@@ -116,7 +129,7 @@ export default function AnalyticsPage() {
             type="button"
             onClick={() => setTimeRange("all")}
             className={`px-3 py-1.5 rounded-lg transition-all ${
-              timeRange === "all" ? "bg-white text-charcoal-900 shadow-xs" : "hover:text-charcoal-900"
+              timeRange === "all" ? "bg-white text-charcoal-900 shadow-sm" : "hover:text-charcoal-900"
             }`}
           >
             All Time
@@ -137,7 +150,7 @@ export default function AnalyticsPage() {
           <div className="pt-2">
             <Link
               href="/dashboard/orders"
-              className="inline-flex items-center gap-1.5 bg-charcoal-900 hover:bg-black text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs transition-all"
+              className="inline-flex items-center gap-1.5 bg-charcoal-900 hover:bg-black text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-sm transition-all"
             >
               <span>Go to Orders to Log a Sale</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -168,7 +181,7 @@ export default function AnalyticsPage() {
                 {formatINR(avgOrderValue)}
               </div>
               <span className="text-[11px] text-charcoal-500 mt-1 inline-block">
-                Across {stats.totalOrders} fulfilled orders
+                Across {stats.totalOrders} {stats.totalOrders === 1 ? "order" : "orders"}
               </span>
             </div>
 
@@ -214,7 +227,7 @@ export default function AnalyticsPage() {
                   onClick={() => setChartMetric("revenue")}
                   className={`px-3 py-1.5 rounded-lg transition-all ${
                     chartMetric === "revenue"
-                      ? "bg-white text-purple-900 font-bold shadow-xs"
+                      ? "bg-white text-purple-900 font-bold shadow-sm"
                       : "hover:text-charcoal-900"
                   }`}
                 >
@@ -225,7 +238,7 @@ export default function AnalyticsPage() {
                   onClick={() => setChartMetric("orders")}
                   className={`px-3 py-1.5 rounded-lg transition-all ${
                     chartMetric === "orders"
-                      ? "bg-white text-purple-900 font-bold shadow-xs"
+                      ? "bg-white text-purple-900 font-bold shadow-sm"
                       : "hover:text-charcoal-900"
                   }`}
                 >
@@ -235,16 +248,16 @@ export default function AnalyticsPage() {
             </div>
 
             {/* Chart Area */}
-            <div className="h-60 flex items-end gap-3 sm:gap-6 pt-6 pb-2 px-4 border-b border-stone-100">
+            <div className="h-60 flex items-end gap-2 sm:gap-4 pt-6 pb-2 px-4 border-b border-stone-100 overflow-x-auto">
               {revenueChartData.map((item, idx) => {
                 const currentVal = chartMetric === "revenue" ? item.revenue : item.orders;
                 const barHeightPercent = Math.max(Math.round((currentVal / maxVal) * 100), 8);
                 const isToday = idx === revenueChartData.length - 1;
 
                 return (
-                  <div key={item.label} className="flex-1 flex flex-col items-center gap-2 group h-full justify-end">
+                  <div key={item.label} className="flex-1 min-w-[32px] flex flex-col items-center gap-2 group h-full justify-end">
                     {/* Tooltip on hover */}
-                    <div className="text-[10px] font-bold text-charcoal-900 opacity-0 group-hover:opacity-100 transition-opacity bg-stone-100 px-2 py-0.5 rounded shadow-xs whitespace-nowrap">
+                    <div className="text-[10px] font-bold text-charcoal-900 opacity-0 group-hover:opacity-100 transition-opacity bg-stone-100 px-2 py-0.5 rounded shadow-sm whitespace-nowrap">
                       {chartMetric === "revenue" ? formatINR(item.revenue) : `${item.orders} orders`}
                     </div>
 
@@ -339,7 +352,7 @@ export default function AnalyticsPage() {
               {plan?.id !== "pro" ? (
                 <Link
                   href="/dashboard/billing"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors self-start sm:self-auto"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors self-start sm:self-auto"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Upgrade to Pro</span>
@@ -381,24 +394,34 @@ export default function AnalyticsPage() {
                   <span className="text-[11px] font-semibold text-charcoal-500 uppercase tracking-wider">
                     Repeat Customer Rate
                   </span>
-                  <div className="text-2xl font-black text-charcoal-900 mt-1">42.8%</div>
-                  <span className="text-[11px] text-emerald-600 font-semibold">&uarr; 4.2% vs last month</span>
+                  <div className="text-2xl font-black text-charcoal-900 mt-1">
+                    {stats.customerRetention?.repeatRate ?? 0}%
+                  </div>
+                  <span className="text-[11px] text-charcoal-500 font-semibold">
+                    {stats.customerRetention?.repeatCustomersCount ?? 0} of {stats.customerRetention?.totalCustomersCount ?? stats.totalCustomers} buyers
+                  </span>
                 </div>
                 <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200/60">
                   <span className="text-[11px] font-semibold text-charcoal-500 uppercase tracking-wider">
                     Average Customer LTV
                   </span>
                   <div className="text-2xl font-black text-charcoal-900 mt-1 font-sans">
-                    {formatINR(avgOrderValue * 2.8)}
+                    {formatINR(stats.customerRetention?.avgCustomerLtv ?? avgOrderValue)}
                   </div>
-                  <span className="text-[11px] text-charcoal-400">Based on multi-order history</span>
+                  <span className="text-[11px] text-charcoal-400">Revenue per unique buyer</span>
                 </div>
                 <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200/60">
                   <span className="text-[11px] font-semibold text-charcoal-500 uppercase tracking-wider">
                     Purchase Frequency
                   </span>
-                  <div className="text-2xl font-black text-charcoal-900 mt-1">16.4 days</div>
-                  <span className="text-[11px] text-emerald-600 font-semibold">High repeat cadence</span>
+                  <div className="text-2xl font-black text-charcoal-900 mt-1">
+                    {stats.customerRetention?.avgDaysBetweenOrders !== null && stats.customerRetention?.avgDaysBetweenOrders !== undefined
+                      ? `${stats.customerRetention.avgDaysBetweenOrders} days`
+                      : "N/A"}
+                  </div>
+                  <span className="text-[11px] text-charcoal-500 font-semibold">
+                    {stats.customerRetention?.repeatOrderShare ?? 0}% revenue from repeat buyers
+                  </span>
                 </div>
               </div>
             )}

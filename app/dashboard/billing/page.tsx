@@ -11,22 +11,17 @@ import {
   AlertTriangle,
   ArrowRight,
   Download,
-  Calendar,
   Layers,
   HelpCircle,
   FileText,
   Clock,
-  ChevronRight,
   Loader2,
   CheckCircle2,
   Info,
-  Lock,
   Copy,
   Upload,
-  Image as ImageIcon,
   ExternalLink,
   XCircle,
-  QrCode,
   Smartphone,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
@@ -36,7 +31,6 @@ import {
   PlanConfig,
   BillingInvoice,
   SubscriptionUpgradeRequest,
-  getPlanConfig,
 } from "@/lib/plans";
 import {
   PAYMENT_CONFIG,
@@ -70,6 +64,8 @@ export default function BillingPage() {
   const [paymentProofBase64, setPaymentProofBase64] = useState<string | null>(null);
   const [proofFileName, setProofFileName] = useState<string | null>(null);
   const [submittingUpgradeReq, setSubmittingUpgradeReq] = useState(false);
+  const [upgradeModalError, setUpgradeModalError] = useState<string | null>(null);
+  const [downgradeModalError, setDowngradeModalError] = useState<string | null>(null);
   const [submittedConfirmation, setSubmittedConfirmation] = useState<SubscriptionUpgradeRequest | null>(
     null
   );
@@ -88,11 +84,15 @@ export default function BillingPage() {
   } | null>(null);
 
   const fetchSubscriptionData = async () => {
+    if (!store?.id) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       const [resSub, resReqs] = await Promise.all([
-        fetch("/api/subscriptions/current"),
-        fetch(`/api/subscriptions/upgrade-request?storeId=${store?.id || ""}`),
+        fetch(`/api/subscriptions/current?storeId=${encodeURIComponent(store.id)}`),
+        fetch(`/api/subscriptions/upgrade-request?storeId=${encodeURIComponent(store.id)}`),
       ]);
 
       if (resSub.ok) {
@@ -119,13 +119,17 @@ export default function BillingPage() {
   };
 
   useEffect(() => {
-    fetchSubscriptionData();
+    if (store?.id) {
+      fetchSubscriptionData();
+    } else if (!contextLoading) {
+      setLoading(false);
+    }
     if (user) {
       setSellerName(user.full_name || "");
       setSellerEmail(user.email || "");
     }
     setPaymentDate(new Date().toISOString().split("T")[0]);
-  }, [store?.id, user]);
+  }, [store?.id, contextLoading, user]);
 
   const handleCopyText = (text: string, key: string) => {
     copyToClipboard(text);
@@ -141,6 +145,8 @@ export default function BillingPage() {
     const targetRank = planRanks[target.id];
 
     setTargetPlanToChange(target);
+    setUpgradeModalError(null);
+    setDowngradeModalError(null);
 
     if (targetRank > currentRank) {
       // Manual Payment Upgrade Flow
@@ -161,10 +167,11 @@ export default function BillingPage() {
     if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
-      alert("Image size should be less than 5MB.");
+      setUpgradeModalError("Screenshot image size must be less than 5MB.");
       return;
     }
 
+    setUpgradeModalError(null);
     setProofFileName(file.name);
     const reader = new FileReader();
     reader.onloadend = () => {
@@ -179,15 +186,12 @@ export default function BillingPage() {
     if (!targetPlanToChange || !store?.id) return;
 
     if (!transactionRef.trim() || transactionRef.trim().length < 5) {
-      setFeedback({
-        type: "error",
-        title: "Transaction Reference Required",
-        message: "Please enter a valid Transaction Reference / UTR number from your payment app.",
-      });
+      setUpgradeModalError("Please enter a valid Transaction Reference / UTR number (minimum 5 characters).");
       return;
     }
 
     setSubmittingUpgradeReq(true);
+    setUpgradeModalError(null);
     setFeedback(null);
 
     try {
@@ -211,22 +215,14 @@ export default function BillingPage() {
       const result = await res.json();
 
       if (!res.ok || result.error) {
-        setFeedback({
-          type: "error",
-          title: "Submission Error",
-          message: result.error || "Failed to submit upgrade request.",
-        });
+        setUpgradeModalError(result.error || "Failed to submit upgrade request.");
       } else {
         // Successful submission -> Show Confirmation Screen
         setSubmittedConfirmation(result.request);
         await fetchSubscriptionData();
       }
     } catch (err: any) {
-      setFeedback({
-        type: "error",
-        title: "Network Error",
-        message: err.message || "Failed to connect to verification server.",
-      });
+      setUpgradeModalError(err.message || "Failed to connect to verification server.");
     } finally {
       setSubmittingUpgradeReq(false);
     }
@@ -237,6 +233,7 @@ export default function BillingPage() {
     if (!targetPlanToChange || !store?.id) return;
 
     setProcessingDowngrade(true);
+    setDowngradeModalError(null);
     try {
       const res = await fetch("/api/subscriptions/change-plan", {
         method: "POST",
@@ -249,11 +246,7 @@ export default function BillingPage() {
 
       const result = await res.json();
       if (!res.ok || result.error) {
-        setFeedback({
-          type: "error",
-          title: "Downgrade Failed",
-          message: result.error || "Could not complete downgrade.",
-        });
+        setDowngradeModalError(result.error || "Could not complete downgrade.");
       } else {
         await refreshSubscription();
         await fetchSubscriptionData();
@@ -266,11 +259,7 @@ export default function BillingPage() {
         setTargetPlanToChange(null);
       }
     } catch (err: any) {
-      setFeedback({
-        type: "error",
-        title: "Error",
-        message: err.message || "Failed to process plan switch.",
-      });
+      setDowngradeModalError(err.message || "Failed to process plan switch.");
     } finally {
       setProcessingDowngrade(false);
     }
@@ -303,6 +292,7 @@ export default function BillingPage() {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-200 pb-16">
+      <div className="space-y-8 print:hidden">
       {/* Toast Feedback */}
       {feedback && (
         <div
@@ -399,16 +389,18 @@ export default function BillingPage() {
           </p>
         </div>
 
-        {/* Admin Portal Quick Switcher (visible for administrative testing / evaluation) */}
-        <div className="flex items-center gap-2">
-          <Link
-            href="/admin/subscriptions"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-charcoal-900 hover:bg-black text-white text-xs font-bold transition-all shadow-xs"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
-            <span>Admin Verification Portal &rarr;</span>
-          </Link>
-        </div>
+        {/* Admin Portal Quick Switcher (restricted to authorized platform admins) */}
+        {isAuthorizedAdmin(user?.email) && (
+          <div className="flex items-center gap-2">
+            <Link
+              href="/admin/subscriptions"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-charcoal-900 hover:bg-black text-white text-xs font-bold transition-all shadow-sm"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
+              <span>Admin Verification Portal &rarr;</span>
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* 1. CURRENT PLAN SUMMARY CARD */}
@@ -520,13 +512,13 @@ export default function BillingPage() {
           </div>
 
           {/* Billing Cycle Toggle */}
-          <div className="inline-flex items-center p-1 rounded-2xl bg-stone-100 border border-stone-200 self-start sm:self-auto shadow-2xs">
+          <div className="inline-flex items-center p-1 rounded-2xl bg-stone-100 border border-stone-200 self-start sm:self-auto shadow-sm">
             <button
               type="button"
               onClick={() => setBillingCycle("monthly")}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
                 billingCycle === "monthly"
-                  ? "bg-white text-charcoal-950 shadow-xs"
+                  ? "bg-white text-charcoal-950 shadow-sm"
                   : "text-stone-500 hover:text-stone-800"
               }`}
             >
@@ -537,12 +529,12 @@ export default function BillingPage() {
               onClick={() => setBillingCycle("yearly")}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
                 billingCycle === "yearly"
-                  ? "bg-purple-600 text-white shadow-xs"
+                  ? "bg-purple-600 text-white shadow-sm"
                   : "text-stone-500 hover:text-stone-800"
               }`}
             >
               <span>Annual</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
                 billingCycle === "yearly" ? "bg-white text-purple-700" : "bg-emerald-100 text-emerald-800"
               }`}>
                 Save 17% (2 Mo Free)
@@ -555,6 +547,8 @@ export default function BillingPage() {
           {(["free", "starter", "pro"] as PlanId[]).map((pid) => {
             const p = PLANS[pid];
             const isCurrent = plan.id === pid;
+            const planRanks: Record<PlanId, number> = { free: 0, starter: 1, pro: 2 };
+            const isDowngrade = planRanks[pid] < planRanks[plan.id];
             const isTargetPending = pendingUpgradeRequest?.target_plan_id === pid;
             const isYearly = billingCycle === "yearly";
             const displayPrice = isYearly ? p.priceYearly : p.priceMonthly;
@@ -574,14 +568,14 @@ export default function BillingPage() {
                 {/* Popular / Active Badge */}
                 {isCurrent && (
                   <div className="absolute -top-3 left-6">
-                    <span className="bg-purple-700 text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-xs">
+                    <span className="bg-purple-700 text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-sm">
                       Active Plan
                     </span>
                   </div>
                 )}
                 {!isCurrent && isTargetPending && (
                   <div className="absolute -top-3 left-6">
-                    <span className="bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-xs flex items-center gap-1">
+                    <span className="bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-sm flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       Verification Pending
                     </span>
@@ -589,7 +583,7 @@ export default function BillingPage() {
                 )}
                 {!isCurrent && p.popular && !isTargetPending && (
                   <div className="absolute -top-3 right-6">
-                    <span className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-xs">
+                    <span className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-sm">
                       Most Popular
                     </span>
                   </div>
@@ -677,15 +671,15 @@ export default function BillingPage() {
                     <button
                       type="button"
                       onClick={() => handleOpenModal(p)}
-                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 ${
+                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5 ${
                         p.popular || pid === "pro"
                           ? "bg-purple-600 hover:bg-purple-700 text-white"
                           : "bg-charcoal-900 hover:bg-black text-white"
                       }`}
                     >
                       <span>
-                        {pid === "free"
-                          ? "Downgrade to Free"
+                        {isDowngrade
+                          ? `Downgrade to ${p.name}`
                           : `Upgrade to ${p.name}`}
                       </span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -1018,11 +1012,13 @@ export default function BillingPage() {
         )}
       </div>
 
+      </div>
+
       {/* ============================================================== */}
       {/* MANUAL PAYMENT UPGRADE WORKFLOW MODAL */}
       {/* ============================================================== */}
       {modalType === "upgrade" && targetPlanToChange && (
-        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto print:hidden">
           <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl border border-stone-200 my-8 animate-in fade-in zoom-in-95">
             {!submittedConfirmation ? (
               // STEP 1 & 2: INSTRUCTIONS & VERIFICATION SUBMISSION FORM
@@ -1070,7 +1066,7 @@ export default function BillingPage() {
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] font-bold text-purple-800 bg-white px-3 py-1.5 rounded-xl border border-purple-200 shadow-xs">
+                  <span className="text-[11px] font-bold text-purple-800 bg-white px-3 py-1.5 rounded-xl border border-purple-200 shadow-sm">
                     0% Convenience Fee
                   </span>
                 </div>
@@ -1117,8 +1113,8 @@ export default function BillingPage() {
                     </div>
 
                     {/* Dynamic QR Code Box */}
-                    <div className="bg-white p-4 rounded-2xl border border-stone-200/90 shadow-xs flex flex-col items-center text-center">
-                      <div className="relative inline-block bg-white p-2.5 rounded-xl border border-stone-200 shadow-2xs">
+                    <div className="bg-white p-4 rounded-2xl border border-stone-200/90 shadow-sm flex flex-col items-center text-center">
+                      <div className="relative inline-block bg-white p-2.5 rounded-xl border border-stone-200 shadow-sm">
                         <img
                           src={getUpiQrCodeUrl(targetUpgradePrice, upiPlanNote, 240)}
                           onError={(e) => {
@@ -1179,7 +1175,7 @@ export default function BillingPage() {
                         <button
                           type="button"
                           onClick={() => handleCopyText(PAYMENT_CONFIG.upiId, "upi")}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stone-50 hover:bg-stone-100 border border-stone-200 text-charcoal-700 font-bold text-xs transition-colors shadow-2xs"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stone-50 hover:bg-stone-100 border border-stone-200 text-charcoal-700 font-bold text-xs transition-colors shadow-sm"
                         >
                           {copiedKey === "upi" ? (
                             <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -1353,6 +1349,14 @@ export default function BillingPage() {
                     )}
                   </div>
 
+                  {/* Error banner inside Upgrade Modal */}
+                  {upgradeModalError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <span>{upgradeModalError}</span>
+                    </div>
+                  )}
+
                   {/* Buttons */}
                   <div className="flex items-center gap-3 pt-3">
                     <button
@@ -1415,7 +1419,7 @@ export default function BillingPage() {
                   <div className="flex justify-between items-center py-1 border-b border-stone-100">
                     <span className="text-charcoal-500">Requested Plan</span>
                     <span className="font-bold text-purple-700 uppercase">
-                      {submittedConfirmation.target_plan_id} Plan (₹{submittedConfirmation.amount}/mo)
+                      {submittedConfirmation.target_plan_id} Plan (₹{submittedConfirmation.amount}/{submittedConfirmation.billing_cycle === "yearly" ? "yr" : "mo"})
                     </span>
                   </div>
                   <div className="flex justify-between items-center py-1 border-b border-stone-100">
@@ -1446,7 +1450,7 @@ export default function BillingPage() {
                       setSubmittedConfirmation(null);
                       setTargetPlanToChange(null);
                     }}
-                    className="w-full py-3 rounded-xl bg-charcoal-900 hover:bg-black text-white text-xs font-bold transition-all shadow-xs"
+                    className="w-full py-3 rounded-xl bg-charcoal-900 hover:bg-black text-white text-xs font-bold transition-all shadow-sm"
                   >
                     Return to Billing Dashboard
                   </button>
@@ -1459,7 +1463,7 @@ export default function BillingPage() {
 
       {/* DOWNGRADE WARNING MODAL */}
       {modalType === "downgrade" && targetPlanToChange && (
-        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-5 animate-in fade-in zoom-in-95">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
@@ -1489,6 +1493,13 @@ export default function BillingPage() {
             <p className="text-xs text-charcoal-500">
               Are you sure you want to proceed with downgrading to the {targetPlanToChange.name} plan?
             </p>
+
+            {downgradeModalError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{downgradeModalError}</span>
+              </div>
+            )}
 
             {/* Buttons */}
             <div className="flex items-center gap-3 pt-2">
@@ -1525,8 +1536,8 @@ export default function BillingPage() {
 
       {/* RECEIPT VIEW MODAL */}
       {receiptModalInvoice && (
-        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-6">
+        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-sm flex items-center justify-center p-4 print:static print:inset-auto print:bg-white print:p-0">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-6 print:border-none print:shadow-none">
             <div className="flex items-center justify-between border-b border-stone-100 pb-4">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-purple-700">
@@ -1539,7 +1550,7 @@ export default function BillingPage() {
               <button
                 type="button"
                 onClick={() => setReceiptModalInvoice(null)}
-                className="text-stone-400 hover:text-stone-600 text-lg font-bold px-2"
+                className="text-stone-400 hover:text-stone-600 text-lg font-bold px-2 print:hidden"
               >
                 &times;
               </button>
@@ -1548,7 +1559,7 @@ export default function BillingPage() {
             <div className="space-y-3 text-xs">
               <div className="flex justify-between py-1.5 border-b border-stone-100">
                 <span className="text-charcoal-500">Store</span>
-                <span className="font-bold text-charcoal-900">{store?.name || "The Butter Room"}</span>
+                <span className="font-bold text-charcoal-900">{store?.name || "My Store"}</span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-stone-100">
                 <span className="text-charcoal-500">Plan</span>
@@ -1589,7 +1600,7 @@ export default function BillingPage() {
               onClick={() => {
                 window.print();
               }}
-              className="w-full py-2.5 rounded-xl bg-charcoal-900 hover:bg-black text-white text-xs font-bold flex items-center justify-center gap-2"
+              className="w-full py-2.5 rounded-xl bg-charcoal-900 hover:bg-black text-white text-xs font-bold flex items-center justify-center gap-2 print:hidden"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Print or Save PDF</span>

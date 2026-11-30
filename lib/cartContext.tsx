@@ -34,7 +34,7 @@ export function CartProvider({ children, storeSlug, storeName }: CartProviderPro
 
   const storageKey = useMemo(() => {
     const clean = (storeSlug || "default").toLowerCase().trim();
-    return `sellnest_cart_${clean}`;
+    return `sellnest_cart_items_${clean}`;
   }, [storeSlug]);
 
   // Load cart from localStorage for this specific store
@@ -43,7 +43,8 @@ export function CartProvider({ children, storeSlug, storeName }: CartProviderPro
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
-        setItems(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        setItems(Array.isArray(parsed) ? parsed : []);
       } else {
         setItems([]);
       }
@@ -66,17 +67,19 @@ export function CartProvider({ children, storeSlug, storeName }: CartProviderPro
   }, [items, loaded, storageKey]);
 
   const addToCart = (product: Product, quantity = 1) => {
+    if (product.is_active === false || product.is_sold_out) return;
     setItems((prev) => {
       const existingIdx = prev.findIndex((it) => it.product.id === product.id);
+      const maxStock = product.stock_quantity > 0 ? product.stock_quantity : Infinity;
       if (existingIdx > -1) {
         const copy = [...prev];
         copy[existingIdx] = {
           ...copy[existingIdx],
-          quantity: copy[existingIdx].quantity + quantity,
+          quantity: Math.min(maxStock, copy[existingIdx].quantity + quantity),
         };
         return copy;
       } else {
-        return [...prev, { product, quantity }];
+        return [...prev, { product, quantity: Math.min(maxStock, Math.max(1, quantity)) }];
       }
     });
   };
@@ -86,7 +89,11 @@ export function CartProvider({ children, storeSlug, storeName }: CartProviderPro
       if (quantity <= 0) {
         return prev.filter((it) => it.product.id !== productId);
       }
-      return prev.map((it) => (it.product.id === productId ? { ...it, quantity } : it));
+      return prev.map((it) => {
+        if (it.product.id !== productId) return it;
+        const maxStock = it.product.stock_quantity > 0 ? it.product.stock_quantity : Infinity;
+        return { ...it, quantity: Math.min(maxStock, quantity) };
+      });
     });
   };
 
@@ -110,7 +117,10 @@ export function CartProvider({ children, storeSlug, storeName }: CartProviderPro
   }, [items]);
 
   const subtotal = useMemo(() => {
-    return items.reduce((sum, it) => sum + it.product.price * it.quantity, 0);
+    return items.reduce(
+      (sum, it) => sum + (it.variantPrice ?? it.product.price) * it.quantity,
+      0
+    );
   }, [items]);
 
   // Delivery fee: Free for orders >= 1000 INR, else 60 INR

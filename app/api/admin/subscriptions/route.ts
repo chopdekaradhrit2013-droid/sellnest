@@ -18,10 +18,13 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const filterStatus = searchParams.get("status") || "all";
 
-    const requests = await getAllUpgradeRequests(filterStatus);
+    const all = await getAllUpgradeRequests("all");
+    const requests =
+      filterStatus && filterStatus !== "all"
+        ? all.filter((r) => r.status === filterStatus)
+        : all;
 
     // Compute summary stats
-    const all = await getAllUpgradeRequests("all");
     const pendingCount = all.filter((r) => r.status === "pending").length;
     const approvedCount = all.filter((r) => r.status === "approved").length;
     const rejectedCount = all.filter((r) => r.status === "rejected").length;

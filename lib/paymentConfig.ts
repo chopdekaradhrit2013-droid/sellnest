@@ -81,13 +81,21 @@ export function isAuthorizedAdmin(email?: string | null): boolean {
  * Generate standard UPI payment deep-link URI (NPCI standard).
  * Format: upi://pay?pa=<vpa>&pn=<name>&am=<amount>&cu=INR&tn=<note>
  */
-export function getUpiPaymentUri(amount: number, planName: string, customNote?: string): string {
-  const pa = PAYMENT_CONFIG.upiId || "sellnest@upi";
-  const pn = PAYMENT_CONFIG.bankDetails.accountName || "SellNest Platforms";
+export function getUpiPaymentUri(
+  amount: number,
+  planName: string,
+  customNote?: string,
+  customUpiId?: string,
+  customPayeeName?: string
+): string {
+  const pa = (customUpiId || PAYMENT_CONFIG.upiId || "sellnest@upi").trim();
+  const pn = (customPayeeName || PAYMENT_CONFIG.bankDetails.accountName || "SellNest Platforms").trim();
   const tn = customNote || `SellNest ${planName} Plan`;
-  const formattedAmount = Number.isInteger(amount) ? amount.toString() : amount.toFixed(2);
+  const safeAmount = typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : 0;
+  const formattedAmount = Number.isInteger(safeAmount) ? safeAmount.toString() : safeAmount.toFixed(2);
+  const amParam = safeAmount > 0 ? `&am=${formattedAmount}` : "";
 
-  return `upi://pay?pa=${pa}&pn=${encodeURIComponent(pn)}&am=${formattedAmount}&cu=INR&tn=${encodeURIComponent(tn)}`;
+  return `upi://pay?pa=${encodeURIComponent(pa)}&pn=${encodeURIComponent(pn)}${amParam}&cu=INR&tn=${encodeURIComponent(tn)}`;
 }
 
 /**

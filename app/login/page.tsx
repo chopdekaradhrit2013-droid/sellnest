@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -15,12 +15,13 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { createClient } from "@/lib/supabase/client";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { isSupabaseConfigured, sanitizeRedirectPath } from "@/lib/supabase/config";
+import { isAuthorizedAdmin } from "@/lib/paymentConfig";
 
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextUrl = searchParams.get("next") || "/dashboard";
+  const nextUrl = sanitizeRedirectPath(searchParams.get("next"), "/dashboard");
   const errorParam = searchParams.get("error");
   const messageParam = searchParams.get("message");
 
@@ -30,6 +31,11 @@ function LoginContent() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(errorParam);
   const [successMessage, setSuccessMessage] = useState<string | null>(messageParam);
+
+  useEffect(() => {
+    setErrorMessage(errorParam);
+    setSuccessMessage(messageParam);
+  }, [errorParam, messageParam]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,11 +49,9 @@ function LoginContent() {
     }
 
     if (!isSupabaseConfigured()) {
-      if (password.length >= 6) {
-        router.push(nextUrl);
-        return;
-      }
-      setErrorMessage("Please enter a valid password (at least 6 characters).");
+      setErrorMessage(
+        "Authentication service is not configured. Please set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY."
+      );
       return;
     }
 
@@ -79,32 +83,34 @@ function LoginContent() {
 
       // 2. Sign in with Supabase Auth
       const supabase = createClient();
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email: resolvedEmail,
         password: password,
       });
 
       if (error) {
-        // Fallback: Check if this is the Super Admin signing in with the master admin passkey
-        try {
-          const adminRes = await fetch("/api/admin/auth/login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: resolvedEmail,
-              password,
-            }),
-          });
-          if (adminRes.ok) {
-            const adminData = await adminRes.json();
-            if (adminData.success) {
-              const target = nextUrl === "/dashboard" ? "/admin" : nextUrl;
-              router.push(target);
-              router.refresh();
-              return;
+        // Only check admin passkey endpoint when the email is an authorized admin
+        if (isAuthorizedAdmin(resolvedEmail)) {
+          try {
+            const adminRes = await fetch("/api/admin/auth/login", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email: resolvedEmail,
+                password,
+              }),
+            });
+            if (adminRes.ok) {
+              const adminData = await adminRes.json();
+              if (adminData.success) {
+                const target = nextUrl === "/dashboard" ? "/admin" : nextUrl;
+                router.push(target);
+                router.refresh();
+                return;
+              }
             }
-          }
-        } catch {}
+          } catch {}
+        }
 
         if (error.message.toLowerCase().includes("email not confirmed")) {
           setErrorMessage(

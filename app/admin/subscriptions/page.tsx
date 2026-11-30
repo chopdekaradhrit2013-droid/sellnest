@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { SubscriptionUpgradeRequest } from "@/lib/plans";
 import { PAYMENT_CONFIG } from "@/lib/paymentConfig";
-import { formatINR, copyToClipboard } from "@/lib/utils";
+import { formatINR, copyToClipboard, sanitizeExternalUrl } from "@/lib/utils";
 
 export default function AdminSubscriptionsPage() {
   const [requests, setRequests] = useState<SubscriptionUpgradeRequest[]>([]);
@@ -58,7 +58,7 @@ export default function AdminSubscriptionsPage() {
   const fetchAdminRequests = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`/api/admin/subscriptions?status=all&email=${encodeURIComponent(PAYMENT_CONFIG.supportEmail)}`);
+      const res = await fetch(`/api/admin/subscriptions?status=all`);
       const data = await res.json();
       if (res.ok && data.success) {
         setRequests(data.requests || []);
@@ -151,50 +151,43 @@ export default function AdminSubscriptionsPage() {
   });
 
   return (
-    <div className="min-h-screen bg-stone-50 text-charcoal-900 font-sans pb-20">
-      {/* Top Admin Header */}
-      <header className="bg-charcoal-950 text-white border-b border-charcoal-800 sticky top-0 z-30 shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-purple-600 flex items-center justify-center text-white font-bold text-sm shadow-purple-glow">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-sm tracking-tight text-white">
-                  SellNest Admin
-                </span>
-                <span className="bg-purple-900/80 text-purple-200 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border border-purple-700">
-                  Manual Verification Portal
-                </span>
-              </div>
-              <p className="text-[11px] text-stone-400">
-                Logged in as: <strong className="text-stone-300">{PAYMENT_CONFIG.supportEmail}</strong>
-              </p>
-            </div>
+    <div className="space-y-6">
+      {/* Page Title Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-bold text-charcoal-950 tracking-tight">
+              Upgrade Requests
+            </h1>
+            <span className="bg-purple-100 text-purple-900 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-purple-200">
+              Manual Verification Portal
+            </span>
           </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={fetchAdminRequests}
-              className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-charcoal-800 transition-colors"
-              title="Refresh requests"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-purple-400" : ""}`} />
-            </button>
-            <Link
-              href="/dashboard/billing"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-charcoal-800 hover:bg-charcoal-700 text-stone-200 text-xs font-semibold border border-charcoal-700 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Seller Dashboard</span>
-            </Link>
-          </div>
+          <p className="text-xs sm:text-sm text-charcoal-600 mt-1">
+            Review UTR references and payment proofs before activating Starter or Pro plans.
+          </p>
         </div>
-      </header>
 
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={fetchAdminRequests}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-stone-200 text-charcoal-700 hover:bg-stone-50 text-xs font-semibold transition-colors"
+            title="Refresh requests"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-purple-600" : ""}`} />
+            <span>Refresh</span>
+          </button>
+          <Link
+            href="/dashboard/billing"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-charcoal-900 hover:bg-black text-white text-xs font-semibold transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Seller Billing</span>
+          </Link>
+        </div>
+      </div>
+
+      <main className="space-y-6">
         {/* Toast Notification */}
         {toastMessage && (
           <div
@@ -513,7 +506,7 @@ export default function AdminSubscriptionsPage() {
                             <button
                               type="button"
                               onClick={() => handleOpenActionModal(req, "approve")}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
                             >
                               Approve
                             </button>
@@ -544,7 +537,7 @@ export default function AdminSubscriptionsPage() {
 
       {/* APPROVE / REJECT CONFIRMATION MODAL */}
       {actionType && selectedRequest && (
-        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-5 animate-in fade-in zoom-in-95">
             {actionType === "approve" ? (
               // APPROVAL MODAL
@@ -579,7 +572,7 @@ export default function AdminSubscriptionsPage() {
                   <div className="flex justify-between">
                     <span className="text-charcoal-500">Target Plan</span>
                     <span className="font-bold text-purple-700 uppercase">
-                      {selectedRequest.target_plan_id} (₹{selectedRequest.amount}/mo)
+                      {selectedRequest.target_plan_id} (₹{selectedRequest.amount}/{selectedRequest.billing_cycle === "yearly" ? "yr" : "mo"})
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -614,7 +607,7 @@ export default function AdminSubscriptionsPage() {
                     type="button"
                     onClick={handleExecuteAction}
                     disabled={submittingAction}
-                    className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs transition-colors flex items-center justify-center gap-1.5"
+                    className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-colors flex items-center justify-center gap-1.5"
                   >
                     {submittingAction ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -691,8 +684,10 @@ export default function AdminSubscriptionsPage() {
       )}
 
       {/* PROOF SCREENSHOT VIEW MODAL */}
-      {proofModalUrl && (
-        <div className="fixed inset-0 z-50 bg-charcoal-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+      {proofModalUrl && (() => {
+        const safeProofUrl = sanitizeExternalUrl(proofModalUrl, true);
+        return (
+        <div className="fixed inset-0 z-50 bg-charcoal-950/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-stone-200 space-y-4">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <h4 className="text-sm font-bold text-charcoal-900">Submitted Payment Screenshot</h4>
@@ -706,23 +701,30 @@ export default function AdminSubscriptionsPage() {
             </div>
 
             <div className="max-h-[70vh] overflow-auto rounded-2xl border border-stone-200 bg-stone-900 flex items-center justify-center p-2">
-              <img
-                src={proofModalUrl}
-                alt="Payment proof screenshot"
-                className="max-h-[65vh] w-auto object-contain rounded-xl"
-              />
+              {safeProofUrl ? (
+                <img
+                  src={safeProofUrl}
+                  alt="Payment proof screenshot"
+                  className="max-h-[65vh] w-auto object-contain rounded-xl"
+                />
+              ) : (
+                <p className="text-xs text-rose-300 py-8">Unsafe or invalid proof URL.</p>
+              )}
             </div>
 
             <div className="flex items-center justify-between pt-2">
-              <a
-                href={proofModalUrl}
-                target="_blank"
-                download="payment-proof.png"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 hover:text-purple-900"
-              >
-                <Download className="w-4 h-4" />
-                <span>Download Proof Image</span>
-              </a>
+              {safeProofUrl ? (
+                <a
+                  href={safeProofUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download="payment-proof.png"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 hover:text-purple-900"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Proof Image</span>
+                </a>
+              ) : <span />}
               <button
                 type="button"
                 onClick={() => setProofModalUrl(null)}
@@ -733,7 +735,8 @@ export default function AdminSubscriptionsPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

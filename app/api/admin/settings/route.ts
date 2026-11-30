@@ -28,16 +28,29 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+    }
     const adminEmail = auth.email || PAYMENT_CONFIG.supportEmail;
 
-    // Validate inputs
-    if (body.support_email && !body.support_email.includes("@")) {
+    if (
+      body.support_email !== undefined &&
+      (typeof body.support_email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.support_email.trim()))
+    ) {
       return NextResponse.json({ error: "Please provide a valid support email address." }, { status: 400 });
     }
 
-    if (body.processing_promise_hours && body.processing_promise_hours < 1) {
-      return NextResponse.json({ error: "Processing turnaround promise must be at least 1 hour." }, { status: 400 });
+    if (body.processing_promise_hours !== undefined) {
+      const hrs = Number(body.processing_promise_hours);
+      if (!Number.isInteger(hrs) || hrs < 1 || hrs > 72) {
+        return NextResponse.json(
+          { error: "Processing turnaround promise must be a whole number between 1 and 72 hours." },
+          { status: 400 }
+        );
+      }
     }
 
     const res = await updatePlatformSettings(body, adminEmail);

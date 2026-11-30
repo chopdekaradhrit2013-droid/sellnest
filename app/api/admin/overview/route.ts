@@ -6,7 +6,6 @@ import { verifyAdminAccess } from "@/lib/adminAuth";
 import {
   getAdminOverviewStats,
   getAllSellers,
-  getAllStores,
   getAdminAuditLogs,
   getPlatformAnalytics,
 } from "@/lib/adminService";

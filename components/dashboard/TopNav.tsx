@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -8,12 +8,9 @@ import {
   Menu,
   ExternalLink,
   Store,
-  CheckCircle2,
   X,
-  User,
   Settings,
   LogOut,
-  Sparkles,
   CreditCard,
   ShieldCheck,
 } from "lucide-react";
@@ -21,7 +18,7 @@ import { useDashboard } from "@/lib/DashboardContext";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { isAuthorizedAdmin } from "@/lib/paymentConfig";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 
 interface TopNavProps {
   onToggleMobileSidebar: () => void;
@@ -29,6 +26,7 @@ interface TopNavProps {
 
 export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const {
     store,
     user,
@@ -43,6 +41,31 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
+  useEffect(() => {
+    if (!notificationsOpen && !profileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNotificationsOpen(false);
+        setProfileMenuOpen(false);
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (notificationsOpen && target && !target.closest("[data-dashboard-notif-menu]")) {
+        setNotificationsOpen(false);
+      }
+      if (profileMenuOpen && target && !target.closest("[data-dashboard-profile-menu]")) {
+        setProfileMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [notificationsOpen, profileMenuOpen]);
+
   const storeSlug = store?.slug || user?.username || "mystore";
 
   const handleSignOut = async () => {
@@ -53,8 +76,20 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
     router.push("/login");
   };
 
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (
+      e.key === "Enter" &&
+      searchQuery.trim() &&
+      !pathname.startsWith("/dashboard/products") &&
+      !pathname.startsWith("/dashboard/orders") &&
+      !pathname.startsWith("/dashboard/customers")
+    ) {
+      router.push("/dashboard/orders");
+    }
+  };
+
   return (
-    <header className="h-16 bg-white/90 backdrop-blur-md border-b border-stone-200/80 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
+    <header className="h-16 bg-white/90 backdrop-blur-md border-b border-stone-200/80 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 print:hidden">
       {/* Left: Mobile hamburger & Welcome */}
       <div className="flex items-center gap-3">
         <button
@@ -85,8 +120,19 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
             placeholder="Search products, orders or customers..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-stone-50 hover:bg-stone-100/70 focus:bg-white pl-9 pr-3.5 py-1.5 rounded-xl border border-stone-200/80 text-xs text-charcoal-900 placeholder:text-stone-400 focus:outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-100 transition-all"
+            onKeyDown={handleSearchKeyDown}
+            className="w-full bg-stone-50 hover:bg-stone-100/70 focus:bg-white pl-9 pr-8 py-1.5 rounded-xl border border-stone-200/80 text-xs text-charcoal-900 placeholder:text-stone-400 focus:outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-100 transition-all"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-charcoal-700"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -96,7 +142,7 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
         <Link
           href={`/store/${storeSlug}`}
           target="_blank"
-          className="inline-flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-900 font-semibold text-xs px-3.5 py-2 rounded-xl border border-purple-200 transition-all shadow-xs"
+          className="inline-flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-900 font-semibold text-xs px-3.5 py-2 rounded-xl border border-purple-200 transition-all shadow-sm"
         >
           <Store className="w-3.5 h-3.5 text-purple-700" />
           <span className="hidden sm:inline">View My Store</span>
@@ -104,7 +150,7 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
         </Link>
 
         {/* Notifications Icon with Flyout */}
-        <div className="relative">
+        <div className="relative" data-dashboard-notif-menu>
           <button
             type="button"
             onClick={() => {
@@ -116,7 +162,7 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
           >
             <Bell className="w-4 h-4" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white font-black text-[10px] flex items-center justify-center ring-2 ring-white animate-pulse shadow-xs">
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white font-black text-[10px] flex items-center justify-center ring-2 ring-white animate-pulse shadow-sm">
                 {unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}
               </span>
             )}
@@ -201,7 +247,7 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
         </div>
 
         {/* Profile Avatar & Menu */}
-        <div className="relative">
+        <div className="relative" data-dashboard-profile-menu>
           <button
             type="button"
             onClick={() => {
@@ -210,7 +256,7 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
             }}
             className="flex items-center gap-1.5 p-1 rounded-full hover:ring-2 hover:ring-purple-200 transition-all"
           >
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-xs">
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-sm">
               {user?.full_name ? user.full_name.charAt(0).toUpperCase() : "M"}
             </div>
           </button>
@@ -258,7 +304,7 @@ export function TopNav({ onToggleMobileSidebar }: TopNavProps) {
                       <ShieldCheck className="w-3.5 h-3.5 text-purple-400" />
                       <span>Super Admin</span>
                     </div>
-                    <span className="text-[9px] bg-purple-950 text-purple-300 border border-purple-800 px-1.5 py-0.2 rounded-full uppercase font-mono">
+                    <span className="text-[9px] bg-purple-950 text-purple-300 border border-purple-800 px-1.5 py-0.5 rounded-full uppercase font-mono">
                       Host
                     </span>
                   </Link>

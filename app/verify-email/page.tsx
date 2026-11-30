@@ -74,6 +74,12 @@ function VerifyEmailContent() {
   };
 
   const handleCheckStatus = async () => {
+    setResendError(null);
+    if (!isSupabaseConfigured()) {
+      setResendError("Authentication service is not configured.");
+      return;
+    }
+
     setCheckingStatus(true);
     try {
       const supabase = createClient();
@@ -81,13 +87,17 @@ function VerifyEmailContent() {
         data: { user },
       } = await supabase.auth.getUser();
 
-      if (user) {
+      if (user && user.email_confirmed_at) {
         router.push("/dashboard");
+      } else if (user && !user.email_confirmed_at) {
+        setResendError("Your email is not verified yet. Please click the confirmation link in your inbox.");
       } else {
-        alert("Your email is not verified yet. Please check your inbox or try logging in.");
+        setResendError(
+          "No active session in this browser tab. If you already clicked the confirmation link on another device or tab, please Sign In below."
+        );
       }
     } catch {
-      alert("Unable to verify status. Please check your email inbox.");
+      setResendError("Unable to verify status right now. Please check your inbox or sign in.");
     } finally {
       setCheckingStatus(false);
     }

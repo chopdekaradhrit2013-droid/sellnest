@@ -7,6 +7,7 @@ import {
   ADMIN_COOKIE_NAME,
   createAdminSessionCookieValue,
   getAdminSecretKey,
+  timingSafeEqualStrings,
 } from "@/lib/adminAuth";
 import { logAdminAction } from "@/lib/adminService";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -33,8 +34,14 @@ export async function POST(request: NextRequest) {
     const enteredKey = (password || passkey || "").trim();
     const adminSecret = getAdminSecretKey();
 
-    // 1. Secret Passkey / Master Password check
-    if (adminSecret && (enteredKey === adminSecret || password === adminSecret || passkey === adminSecret)) {
+    // 1. Secret Passkey / Master Password check (constant-time)
+    const rawCandidate = (password || passkey || "") as string;
+    const isSecretMatch =
+      Boolean(adminSecret) &&
+      (timingSafeEqualStrings(enteredKey, adminSecret) ||
+        (typeof rawCandidate === "string" && timingSafeEqualStrings(rawCandidate, adminSecret)));
+
+    if (isSecretMatch) {
       authenticated = true;
       authMethod = "secret_passkey";
     } else if (password) {
@@ -82,11 +89,15 @@ export async function POST(request: NextRequest) {
       message: "Administrator session authenticated successfully.",
     });
 
+    const isHttps =
+      request.nextUrl.protocol === "https:" ||
+      request.headers.get("x-forwarded-proto") === "https";
+
     response.cookies.set({
       name: ADMIN_COOKIE_NAME,
       value: sessionValue,
       httpOnly: true,
-      secure: request.nextUrl.protocol === "https:",
+      secure: isHttps,
       sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60, // 7 days
       path: "/",

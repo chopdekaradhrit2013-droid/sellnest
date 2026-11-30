@@ -16,22 +16,17 @@ import {
   Check,
   Eye,
   Globe,
-  Upload,
-  RefreshCw,
   MessageCircle,
   Instagram,
   Facebook,
   Sliders,
-  Type,
   Layout,
-  Share2,
   Lock,
   ArrowRight,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
 import { canUseTheme } from "@/lib/plans";
 import {
-  updateStore,
   saveStoreDraft,
   publishStore,
   unpublishStore,
@@ -43,7 +38,6 @@ import {
   StoreTheme,
   StoreFont,
   StoreSocialLinks,
-  StoreCustomization,
 } from "@/lib/types";
 import {
   STORE_THEMES,
@@ -51,7 +45,6 @@ import {
   PRESET_BRAND_COLORS,
   PRESET_LOGOS,
   PRESET_BANNERS,
-  getThemeConfig,
 } from "@/lib/themes";
 import { validateSlug } from "@/lib/slugUtils";
 import StorefrontView from "@/components/storefront/StorefrontView";
@@ -113,20 +106,20 @@ export default function StoreAppearanceBuilderPage() {
       // Check if there is an existing draft, otherwise use live settings
       const source = (store.draft_settings as Partial<Store>) || store;
 
-      setStoreName(source.name || store.name || "");
-      setStoreSlug(source.slug || store.slug || "");
-      setDescription(source.description || store.description || "");
-      setTheme(source.theme || store.theme || "modern");
-      setFontFamily(source.font_family || store.font_family || "sans");
-      setAccentColor(source.accent_color || store.accent_color || "#7C3AED");
-      setSecondaryColor(source.secondary_color || store.secondary_color || "#4F46E5");
-      setLogoUrl(source.logo_url || store.logo_url || "");
-      setBannerUrl(source.banner_url || store.banner_url || "");
-      setAnnouncement(source.announcement || store.announcement || "");
-      setWhatsappNumber(source.whatsapp_number || store.whatsapp_number || "");
-      setSocialLinks(source.social_links || store.social_links || {});
-      setSelectedHero(source.selected_hero || store.selected_hero || "default");
-      setInstalledComponents(source.installed_components || store.installed_components || []);
+      setStoreName(source.name ?? store.name ?? "");
+      setStoreSlug(source.slug ?? store.slug ?? "");
+      setDescription(source.description ?? store.description ?? "");
+      setTheme(source.theme ?? store.theme ?? "modern");
+      setFontFamily(source.font_family ?? store.font_family ?? "sans");
+      setAccentColor(source.accent_color ?? store.accent_color ?? "#7C3AED");
+      setSecondaryColor(source.secondary_color ?? store.secondary_color ?? "#4F46E5");
+      setLogoUrl(source.logo_url ?? store.logo_url ?? "");
+      setBannerUrl(source.banner_url ?? store.banner_url ?? "");
+      setAnnouncement(source.announcement ?? store.announcement ?? "");
+      setWhatsappNumber(source.whatsapp_number ?? store.whatsapp_number ?? "");
+      setSocialLinks(source.social_links ?? store.social_links ?? {});
+      setSelectedHero(source.selected_hero ?? store.selected_hero ?? "default");
+      setInstalledComponents(source.installed_components ?? store.installed_components ?? []);
       setIsPublished(store.is_published ?? true);
       setHasUnsavedChanges(false);
     }
@@ -165,11 +158,11 @@ export default function StoreAppearanceBuilderPage() {
         );
         const data = await res.json();
         setSlugStatus({
-          available: data.available,
+          available: Boolean(res.ok && data.available),
           error: data.error,
         });
       } catch {
-        setSlugStatus({ available: true });
+        setSlugStatus({ available: false, error: "Could not verify handle availability." });
       } finally {
         setSlugChecking(false);
       }
@@ -245,6 +238,18 @@ export default function StoreAppearanceBuilderPage() {
   // 1. SAVE DRAFT
   const handleSaveDraft = async () => {
     if (!store?.id) return;
+    const slugCheck = validateSlug(storeSlug);
+    if (!slugCheck.isValid) {
+      setStatusMessage({ type: "error", text: slugCheck.error || "Invalid store handle." });
+      return;
+    }
+    if (slugStatus && !slugStatus.available) {
+      setStatusMessage({
+        type: "error",
+        text: slugStatus.error || "Please fix the store handle error before saving.",
+      });
+      return;
+    }
     setSavingDraft(true);
     setStatusMessage(null);
 
@@ -265,8 +270,16 @@ export default function StoreAppearanceBuilderPage() {
   const handlePublish = async () => {
     if (!store?.id) return;
 
+    const slugCheck = validateSlug(storeSlug);
+    if (!slugCheck.isValid) {
+      setStatusMessage({ type: "error", text: slugCheck.error || "Invalid store handle." });
+      return;
+    }
     if (slugStatus && !slugStatus.available) {
-      alert("Please fix the store handle error before publishing.");
+      setStatusMessage({
+        type: "error",
+        text: slugStatus.error || "Please fix the store handle error before publishing.",
+      });
       return;
     }
 
@@ -294,24 +307,34 @@ export default function StoreAppearanceBuilderPage() {
   const handleTogglePublished = async () => {
     if (!store?.id) return;
     setPublishing(true);
+    setStatusMessage(null);
 
     if (isPublished) {
-      await unpublishStore(store.id);
-      setIsPublished(false);
-      setStatusMessage({
-        type: "success",
-        text: "Store unpublished. Only you can view it via draft preview.",
-      });
+      const { error } = await unpublishStore(store.id);
+      if (error) {
+        setStatusMessage({ type: "error", text: error });
+      } else {
+        setIsPublished(false);
+        setStatusMessage({
+          type: "success",
+          text: "Store unpublished. Only you can view it via draft preview.",
+        });
+        await refreshStore();
+      }
     } else {
-      await publishStore(store.id, currentDraftPayload);
-      setIsPublished(true);
-      setStatusMessage({
-        type: "success",
-        text: "Store is published and live!",
-      });
+      const { error } = await publishStore(store.id, currentDraftPayload);
+      if (error) {
+        setStatusMessage({ type: "error", text: error });
+      } else {
+        setIsPublished(true);
+        setStatusMessage({
+          type: "success",
+          text: "Store is published and live!",
+        });
+        await refreshStore();
+      }
     }
 
-    await refreshStore();
     setPublishing(false);
     setTimeout(() => setStatusMessage(null), 3500);
   };
@@ -325,10 +348,19 @@ export default function StoreAppearanceBuilderPage() {
     );
   }
 
+  if (!store) {
+    return (
+      <div className="py-20 text-center space-y-2">
+        <p className="text-sm font-bold text-charcoal-900">Store not found.</p>
+        <p className="text-xs text-charcoal-500">Please sign in with a seller account to customize your storefront.</p>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)] overflow-hidden bg-zinc-100">
+    <div className="flex flex-col min-h-[calc(100vh-4rem)] md:h-[calc(100vh-4rem)] md:overflow-hidden bg-zinc-100">
       {/* TOP BUILDER TOOLBAR */}
-      <div className="h-14 bg-white border-b border-zinc-200 px-4 sm:px-6 flex items-center justify-between shrink-0 z-20 shadow-xs">
+      <div className="h-14 bg-white border-b border-zinc-200 px-4 sm:px-6 flex items-center justify-between shrink-0 z-20 shadow-sm">
         {/* Left: Store info & Status */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
@@ -367,7 +399,7 @@ export default function StoreAppearanceBuilderPage() {
             onClick={() => setViewport("desktop")}
             className={`p-1.5 rounded-md text-xs font-medium flex items-center gap-1 transition-all ${
               viewport === "desktop"
-                ? "bg-white text-zinc-900 shadow-xs font-semibold"
+                ? "bg-white text-zinc-900 shadow-sm font-semibold"
                 : "text-zinc-500 hover:text-zinc-800"
             }`}
             title="Desktop View (100%)"
@@ -379,7 +411,7 @@ export default function StoreAppearanceBuilderPage() {
             onClick={() => setViewport("tablet")}
             className={`p-1.5 rounded-md text-xs font-medium flex items-center gap-1 transition-all ${
               viewport === "tablet"
-                ? "bg-white text-zinc-900 shadow-xs font-semibold"
+                ? "bg-white text-zinc-900 shadow-sm font-semibold"
                 : "text-zinc-500 hover:text-zinc-800"
             }`}
             title="Tablet View (768px)"
@@ -391,7 +423,7 @@ export default function StoreAppearanceBuilderPage() {
             onClick={() => setViewport("mobile")}
             className={`p-1.5 rounded-md text-xs font-medium flex items-center gap-1 transition-all ${
               viewport === "mobile"
-                ? "bg-white text-zinc-900 shadow-xs font-semibold"
+                ? "bg-white text-zinc-900 shadow-sm font-semibold"
                 : "text-zinc-500 hover:text-zinc-800"
             }`}
             title="Mobile View (375px)"
@@ -430,7 +462,7 @@ export default function StoreAppearanceBuilderPage() {
           <button
             onClick={handleSaveDraft}
             disabled={savingDraft || publishing}
-            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors shadow-sm flex items-center gap-1.5 disabled:opacity-50"
           >
             {savingDraft ? (
               <Loader2 className="w-3 h-3 animate-spin" />
@@ -444,7 +476,7 @@ export default function StoreAppearanceBuilderPage() {
           <button
             onClick={handlePublish}
             disabled={publishing || savingDraft}
-            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-all shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-lg transition-all shadow-sm flex items-center gap-1.5 disabled:opacity-50"
           >
             {publishing ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -483,11 +515,11 @@ export default function StoreAppearanceBuilderPage() {
       )}
 
       {/* MAIN TWO-COLUMN WORKSPACE: LEFT CONTROLS + RIGHT LIVE PREVIEW */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row md:overflow-hidden">
         {/* ============================================================== */}
         {/* LEFT PANEL: CUSTOMIZATION CONTROLS */}
         {/* ============================================================== */}
-        <aside className="w-full md:w-[400px] lg:w-[480px] bg-white border-r border-zinc-200 flex flex-col shrink-0 overflow-hidden shadow-xs">
+        <aside className="w-full md:w-[400px] lg:w-[480px] bg-white border-b md:border-b-0 md:border-r border-zinc-200 flex flex-col shrink-0 md:overflow-hidden shadow-sm">
           {/* Sub-Navigation Tabs */}
           <div className="grid grid-cols-5 border-b border-zinc-200 text-xs font-semibold text-zinc-500 bg-zinc-50/50">
             <button
@@ -545,7 +577,7 @@ export default function StoreAppearanceBuilderPage() {
               <Sparkles className="w-4 h-4 text-purple-600" />
               <div className="flex items-center gap-1">
                 <span className="text-[11px]">21st.dev</span>
-                <span className="px-1 py-0.2 rounded-full bg-purple-600 text-white text-[9px] font-bold">
+                <span className="px-1 py-0.5 rounded-full bg-purple-600 text-white text-[9px] font-bold">
                   100+
                 </span>
               </div>
@@ -588,7 +620,7 @@ export default function StoreAppearanceBuilderPage() {
                           }}
                           className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all ${
                             isSelected
-                              ? "border-purple-600 bg-purple-50/40 shadow-xs"
+                              ? "border-purple-600 bg-purple-50/40 shadow-sm"
                               : !isAllowed
                               ? "border-stone-200 bg-stone-50/80 hover:border-purple-300"
                               : "border-zinc-200 hover:border-zinc-300 bg-white"
@@ -597,7 +629,7 @@ export default function StoreAppearanceBuilderPage() {
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
                               <span
-                                className="w-3 h-3 rounded-full shadow-xs"
+                                className="w-3 h-3 rounded-full shadow-sm"
                                 style={{ backgroundColor: t.defaultAccent }}
                               />
                               <h4 className="font-semibold text-sm text-zinc-900">{t.name}</h4>
@@ -644,7 +676,7 @@ export default function StoreAppearanceBuilderPage() {
                         }}
                         className={`p-3 rounded-xl border text-left transition-all ${
                           fontFamily === f.id
-                            ? "border-purple-600 bg-purple-50/50 shadow-xs"
+                            ? "border-purple-600 bg-purple-50/50 shadow-sm"
                             : "border-zinc-200 hover:border-zinc-300 bg-white"
                         }`}
                       >
@@ -663,7 +695,7 @@ export default function StoreAppearanceBuilderPage() {
             {activeTab === "branding" && (
               <div className="space-y-6">
                 {!plan?.limits?.customBranding && (
-                  <div className="p-3.5 rounded-2xl bg-purple-50/80 border border-purple-200 text-purple-950 flex items-start gap-2.5 text-xs shadow-xs">
+                  <div className="p-3.5 rounded-2xl bg-purple-50/80 border border-purple-200 text-purple-950 flex items-start gap-2.5 text-xs shadow-sm">
                     <Sparkles className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
                     <div>
                       <p className="font-bold">Custom Brand Colors (Starter & Pro)</p>
@@ -682,10 +714,18 @@ export default function StoreAppearanceBuilderPage() {
                 )}
 
                 {/* Brand Colors */}
-                <div>
-                  <h3 className="font-semibold text-xs uppercase tracking-wider text-zinc-400 mb-1">
-                    Brand Color Palette
-                  </h3>
+                <div className={!plan?.limits?.customBranding ? "opacity-60" : ""}>
+                  <div className="flex items-center justify-between mb-1">
+                    <h3 className="font-semibold text-xs uppercase tracking-wider text-zinc-400">
+                      Brand Color Palette
+                    </h3>
+                    {!plan?.limits?.customBranding && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full">
+                        <Lock className="w-3 h-3" />
+                        <span>Starter & Pro</span>
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-zinc-500 mb-3">
                     Customize primary and secondary accents across buttons and badges.
                   </p>
@@ -698,21 +738,25 @@ export default function StoreAppearanceBuilderPage() {
                       <div className="flex items-center gap-2">
                         <input
                           type="color"
+                          disabled={!plan?.limits?.customBranding}
                           value={accentColor}
                           onChange={(e) => {
+                            if (!plan?.limits?.customBranding) return;
                             setAccentColor(e.target.value);
                             markDirty();
                           }}
-                          className="w-9 h-9 rounded-lg border border-zinc-200 cursor-pointer p-0.5"
+                          className="w-9 h-9 rounded-lg border border-zinc-200 cursor-pointer p-0.5 disabled:cursor-not-allowed"
                         />
                         <input
                           type="text"
+                          disabled={!plan?.limits?.customBranding}
                           value={accentColor}
                           onChange={(e) => {
+                            if (!plan?.limits?.customBranding) return;
                             setAccentColor(e.target.value);
                             markDirty();
                           }}
-                          className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-zinc-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500"
+                          className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-zinc-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500 disabled:bg-zinc-100 disabled:cursor-not-allowed"
                         />
                       </div>
                     </div>
@@ -724,21 +768,25 @@ export default function StoreAppearanceBuilderPage() {
                       <div className="flex items-center gap-2">
                         <input
                           type="color"
+                          disabled={!plan?.limits?.customBranding}
                           value={secondaryColor}
                           onChange={(e) => {
+                            if (!plan?.limits?.customBranding) return;
                             setSecondaryColor(e.target.value);
                             markDirty();
                           }}
-                          className="w-9 h-9 rounded-lg border border-zinc-200 cursor-pointer p-0.5"
+                          className="w-9 h-9 rounded-lg border border-zinc-200 cursor-pointer p-0.5 disabled:cursor-not-allowed"
                         />
                         <input
                           type="text"
+                          disabled={!plan?.limits?.customBranding}
                           value={secondaryColor}
                           onChange={(e) => {
+                            if (!plan?.limits?.customBranding) return;
                             setSecondaryColor(e.target.value);
                             markDirty();
                           }}
-                          className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-zinc-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500"
+                          className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-zinc-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500 disabled:bg-zinc-100 disabled:cursor-not-allowed"
                         />
                       </div>
                     </div>
@@ -754,6 +802,14 @@ export default function StoreAppearanceBuilderPage() {
                             key={p.name}
                             type="button"
                             onClick={() => {
+                              if (!plan?.limits?.customBranding) {
+                                setThemeUpgradeModal({
+                                  open: true,
+                                  title: "Custom Brand Palette (Starter & Pro)",
+                                  description: "Upgrade to Starter (₹99/mo) or Pro (₹199/mo) to customize your brand accent colors and presets.",
+                                });
+                                return;
+                              }
                               setAccentColor(p.primary);
                               setSecondaryColor(p.secondary);
                               markDirty();
@@ -786,7 +842,7 @@ export default function StoreAppearanceBuilderPage() {
                       <img
                         src={logoUrl}
                         alt="Logo preview"
-                        className="w-12 h-12 rounded-xl object-cover border border-zinc-200 shadow-xs"
+                        className="w-12 h-12 rounded-xl object-cover border border-zinc-200 shadow-sm"
                       />
                     ) : (
                       <div className="w-12 h-12 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-lg">
@@ -1121,7 +1177,7 @@ export default function StoreAppearanceBuilderPage() {
             /* REALISTIC SMARTPHONE CHASSIS (iPhone Simulator) */
             <div className="relative w-[390px] h-[820px] bg-zinc-900 rounded-[50px] p-3 shadow-2xl border-4 border-zinc-700/80 ring-1 ring-zinc-800 flex flex-col justify-between shrink-0 my-auto">
               {/* Dynamic Island / Speaker Notch */}
-              <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 w-28 h-6 bg-black rounded-full flex items-center justify-between px-2.5 shadow-xs">
+              <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 w-28 h-6 bg-black rounded-full flex items-center justify-between px-2.5 shadow-sm">
                 <span className="w-2.5 h-2.5 rounded-full bg-zinc-900 border border-zinc-800" />
                 <span className="w-2 h-2 rounded-full bg-emerald-500/80" />
               </div>
@@ -1137,7 +1193,7 @@ export default function StoreAppearanceBuilderPage() {
                   />
                 </div>
                 {/* Home Bar Indicator */}
-                <div className="h-4 bg-white/90 backdrop-blur-xs flex items-center justify-center shrink-0">
+                <div className="h-4 bg-white/90 backdrop-blur-sm flex items-center justify-center shrink-0">
                   <div className="w-28 h-1 bg-zinc-400/80 rounded-full" />
                 </div>
               </div>
@@ -1183,7 +1239,7 @@ export default function StoreAppearanceBuilderPage() {
 
       {/* THEME & FEATURE UPGRADE MODAL */}
       {themeUpgradeModal?.open && (
-        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-5 animate-in fade-in zoom-in-95">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">

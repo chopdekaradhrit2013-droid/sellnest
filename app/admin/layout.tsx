@@ -82,13 +82,34 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const markAdminNotifsRead = async () => {
     try {
-      await fetch("/api/notifications", {
+      const res = await fetch("/api/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "mark_all_read", recipientType: "admin" }),
       });
-      setUnreadAdminCount(0);
-      setAdminNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      if (res.ok) {
+        setUnreadAdminCount(0);
+        setAdminNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      }
+    } catch {}
+  };
+
+  const markSingleAdminNotifRead = async (notifId: string) => {
+    setAdminNotifsOpen(false);
+    setAdminNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, is_read: true } : n))
+    );
+    setUnreadAdminCount((prev) => Math.max(0, prev - 1));
+    try {
+      await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "mark_read",
+          notificationId: notifId,
+          recipientType: "admin",
+        }),
+      });
     } catch {}
   };
 
@@ -108,6 +129,32 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     checkAdminAuth();
   }, []);
 
+  useEffect(() => {
+    if (isAdminAuthenticated) {
+      fetchPendingCount();
+      fetchAdminNotifs();
+    }
+  }, [pathname, isAdminAuthenticated]);
+
+  useEffect(() => {
+    if (!adminNotifsOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAdminNotifsOpen(false);
+    };
+    const handleClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest("[data-admin-notif-menu]")) {
+        setAdminNotifsOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleKey);
+    document.addEventListener("mousedown", handleClick);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("mousedown", handleClick);
+    };
+  }, [adminNotifsOpen]);
+
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthenticating(true);
@@ -119,8 +166,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: adminEmail.trim() || PAYMENT_CONFIG.supportEmail,
-          password: passwordInput,
-          passkey: passkeyInput.trim(),
+          ...(usePasskeyMode
+            ? { passkey: passkeyInput.trim() }
+            : { password: passwordInput }),
         }),
       });
 
@@ -228,7 +276,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   </label>
                   <button
                     type="button"
-                    onClick={() => setUsePasskeyMode(true)}
+                    onClick={() => {
+                      setUsePasskeyMode(true);
+                      setPasswordInput("");
+                    }}
                     className="text-[10px] text-purple-600 hover:text-purple-800 font-semibold transition-colors"
                   >
                     Use Passkey instead
@@ -263,7 +314,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   </label>
                   <button
                     type="button"
-                    onClick={() => setUsePasskeyMode(false)}
+                    onClick={() => {
+                      setUsePasskeyMode(false);
+                      setPasskeyInput("");
+                    }}
                     className="text-[10px] text-purple-600 hover:text-purple-800 font-semibold transition-colors"
                   >
                     Use Password instead
@@ -481,7 +535,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             )}
 
             {/* Admin Notifications Bell & Flyout */}
-            <div className="relative">
+            <div className="relative" data-admin-notif-menu>
               <button
                 type="button"
                 onClick={() => setAdminNotifsOpen(!adminNotifsOpen)}
@@ -530,7 +584,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                         <Link
                           key={notif.id}
                           href={notif.link || "/admin"}
-                          onClick={() => setAdminNotifsOpen(false)}
+                          onClick={() => markSingleAdminNotifRead(notif.id)}
                           className={`block p-3.5 hover:bg-stone-50 transition text-xs ${
                             !notif.is_read ? "bg-purple-50/20" : ""
                           }`}

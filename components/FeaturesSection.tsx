@@ -78,7 +78,7 @@ export function FeaturesSection() {
                   onClick={() => setActiveTheme("ivory")}
                   className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
                     activeTheme === "ivory"
-                      ? "bg-amber-50/80 border-amber-300 text-amber-950 font-bold shadow-xs"
+                      ? "bg-amber-50/80 border-amber-300 text-amber-950 font-bold shadow-sm"
                       : "bg-white border-stone-200 text-charcoal-600 hover:bg-stone-100"
                   }`}
                 >
@@ -89,7 +89,7 @@ export function FeaturesSection() {
                   onClick={() => setActiveTheme("lavender")}
                   className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
                     activeTheme === "lavender"
-                      ? "bg-purple-50 border-purple-300 text-purple-900 font-bold shadow-xs"
+                      ? "bg-purple-50 border-purple-300 text-purple-900 font-bold shadow-sm"
                       : "bg-white border-stone-200 text-charcoal-600 hover:bg-stone-100"
                   }`}
                 >
@@ -100,7 +100,7 @@ export function FeaturesSection() {
                   onClick={() => setActiveTheme("stone")}
                   className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
                     activeTheme === "stone"
-                      ? "bg-stone-200 border-stone-400 text-charcoal-900 font-bold shadow-xs"
+                      ? "bg-stone-200 border-stone-400 text-charcoal-900 font-bold shadow-sm"
                       : "bg-white border-stone-200 text-charcoal-600 hover:bg-stone-100"
                   }`}
                 >
@@ -174,7 +174,7 @@ export function FeaturesSection() {
 
             {/* Interactive Micro UI: WhatsApp Message Snippet */}
             <div className="p-3.5 rounded-2xl bg-[#EFEAE2] border border-stone-300/80 shadow-inner font-sans">
-              <div className="bg-white p-3 rounded-xl shadow-xs text-xs space-y-1.5 border-l-4 border-emerald-500">
+              <div className="bg-white p-3 rounded-xl shadow-sm text-xs space-y-1.5 border-l-4 border-emerald-500">
                 <div className="text-[11px] font-bold text-emerald-800">
                   🛒 New Order: The Butter Room
                 </div>

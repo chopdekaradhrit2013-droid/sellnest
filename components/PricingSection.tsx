@@ -5,85 +5,32 @@ import {
   Check,
   Sparkles,
   ArrowRight,
-  ShieldCheck,
-  HelpCircle,
   ChevronDown,
-  Zap,
 } from "lucide-react";
+import { PLANS } from "@/lib/plans";
 
-interface PricingSectionProps {
-  onOpenCreateStore: (planName?: string) => void;
-}
-
-export function PricingSection({ onOpenCreateStore }: PricingSectionProps) {
+export function PricingSection() {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const plans = [
     {
-      id: "free",
-      name: "Free",
-      tagline: "For hobbyists and early makers starting their first venture.",
-      priceMonthly: 0,
-      priceYearly: 0,
-      badge: null,
+      ...PLANS.free,
       isPopular: false,
       buttonText: "Create your free store",
-      features: [
-        "Up to 15 active products",
-        "Instant WhatsApp direct checkout",
-        "sellnest.store/yourname link",
-        "Unlimited customer orders",
-        "0% transaction commissions",
-        "Mobile-optimized storefront",
-        "Basic weekly order summary",
-        "Community help center",
-      ],
       ctaStyle: "bg-stone-900 hover:bg-black text-white",
     },
     {
-      id: "starter",
-      name: "Starter",
-      tagline: "For growing sellers ready to establish a recognizable brand identity.",
-      priceMonthly: 99,
-      priceYearly: 79, // Billed annually
-      badge: "Most Popular",
+      ...PLANS.starter,
       isPopular: true,
-      buttonText: "Start 14-day free trial",
-      features: [
-        "Unlimited products & categories",
-        "Custom theme colors & typography",
-        "Live Seller Studio dashboard",
-        "Digital PDF order receipts",
-        "Low-stock & sold-out alerts",
-        "Direct WhatsApp order broadcasts",
-        "Dietary & custom variant tags",
-        "0% transaction commissions",
-        "Priority WhatsApp support",
-      ],
+      buttonText: "Get started with Starter",
       ctaStyle:
         "bg-gradient-to-r from-purple-700 via-indigo-600 to-purple-800 hover:from-purple-800 hover:to-indigo-700 text-white shadow-purple-glow hover:shadow-purple-glow-lg",
     },
     {
-      id: "pro",
-      name: "Pro",
-      tagline: "For established boutiques wanting full domain control and deep insights.",
-      priceMonthly: 199,
-      priceYearly: 159, // Billed annually
-      badge: "Full Control",
+      ...PLANS.pro,
       isPopular: false,
-      buttonText: "Start Pro trial",
-      features: [
-        "Everything included in Starter",
-        "Connect custom domain (e.g. yourbrand.in)",
-        "Advanced sales & repeat customer analytics",
-        "Automated abandoned cart WhatsApp follow-ups",
-        "Multi-staff accounts (bakers, dispatchers)",
-        "Custom invoice & GST packing slips",
-        "Batch export orders to CSV / Excel",
-        "0% transaction commissions",
-        "Dedicated 1-on-1 concierge onboarding",
-      ],
+      buttonText: "Get started with Pro",
       ctaStyle: "bg-stone-900 hover:bg-black text-white",
     },
   ];
@@ -157,7 +104,7 @@ export function PricingSection({ onOpenCreateStore }: PricingSectionProps) {
             >
               <span>Yearly billing</span>
               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
-                Save 20%
+                Save 17% (2 Mo Free)
               </span>
             </button>
           </div>
@@ -166,7 +113,9 @@ export function PricingSection({ onOpenCreateStore }: PricingSectionProps) {
         {/* Pricing Cards Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 items-stretch mb-20">
           {plans.map((plan) => {
-            const price = billingCycle === "monthly" ? plan.priceMonthly : plan.priceYearly;
+            const isYearly = billingCycle === "yearly";
+            const price = isYearly ? plan.priceYearly : plan.priceMonthly;
+            const monthlyEquivalent = isYearly && plan.priceYearly > 0 ? Math.round(plan.priceYearly / 12) : null;
 
             return (
               <div
@@ -207,11 +156,13 @@ export function PricingSection({ onOpenCreateStore }: PricingSectionProps) {
                       <span className="text-4xl sm:text-5xl font-black text-charcoal-950 font-sans tracking-tight">
                         ₹{price}
                       </span>
-                      <span className="text-charcoal-500 text-sm font-medium">/ month</span>
+                      <span className="text-charcoal-500 text-sm font-medium">
+                        {isYearly ? "/ year" : "/ month"}
+                      </span>
                     </div>
-                    {billingCycle === "yearly" && price > 0 && (
+                    {monthlyEquivalent && (
                       <span className="text-[11px] text-purple-700 font-semibold block mt-1">
-                        Billed annually (₹{price * 12}/year)
+                        ₹{monthlyEquivalent}/mo equivalent &bull; Save 2 months free!
                       </span>
                     )}
                     {price === 0 && (

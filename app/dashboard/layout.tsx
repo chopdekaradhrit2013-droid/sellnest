@@ -20,7 +20,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
       />
 
       <div
-        className={`flex-1 flex flex-col transition-all duration-300 ${
+        className={`flex-1 flex flex-col transition-all duration-300 print:pl-0 ${
           isSidebarCollapsed ? "md:pl-20" : "md:pl-64"
         }`}
       >

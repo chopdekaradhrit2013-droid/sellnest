@@ -1,10 +1,14 @@
+import "@/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 import { trackCustomerOrder } from "@/lib/dashboardService";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const orderNumber = searchParams.get("order") || "";
   const phone = searchParams.get("phone") || "";
+  const slug = searchParams.get("slug") || "";
 
   if (!orderNumber || !phone) {
     return NextResponse.json(
@@ -14,7 +18,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { order, store, error } = await trackCustomerOrder(orderNumber, phone);
+    const { order, store, error } = await trackCustomerOrder(orderNumber, phone, slug || undefined);
 
     if (error || !order) {
       return NextResponse.json(
@@ -36,6 +40,12 @@ export async function GET(request: NextRequest) {
         city: order.city,
         state: order.state,
         pincode: order.pincode,
+        delivery_date: order.delivery_date,
+        delivery_slot: order.delivery_slot,
+        custom_message: order.custom_message,
+        dietary_preference: order.dietary_preference,
+        discount_amount: order.discount_amount,
+        promo_code: order.promo_code,
         subtotal_amount: order.subtotal_amount,
         delivery_fee: order.delivery_fee,
         total_amount: order.total_amount,
@@ -63,4 +73,3 @@ export async function GET(request: NextRequest) {
     );
   }
 }
-

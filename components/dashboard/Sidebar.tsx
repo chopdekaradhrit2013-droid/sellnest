@@ -17,7 +17,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  Sparkles,
   ShieldCheck,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
@@ -63,13 +62,13 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
       {/* Mobile Backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-charcoal-950/50 backdrop-blur-xs md:hidden"
+          className="fixed inset-0 z-40 bg-charcoal-950/50 backdrop-blur-sm md:hidden print:hidden"
           onClick={onCloseMobile}
         />
       )}
 
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 bg-white border-r border-stone-200/90 flex flex-col justify-between transition-all duration-300 ${
+        className={`fixed top-0 bottom-0 left-0 z-40 bg-white border-r border-stone-200/90 flex flex-col justify-between transition-all duration-300 print:hidden ${
           mobileOpen ? "translate-x-0 w-64 shadow-2xl" : "-translate-x-full md:translate-x-0"
         } ${isSidebarCollapsed ? "md:w-20" : "md:w-64"}`}
       >
@@ -106,13 +105,20 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
                 <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-400">
                   Active Store
                 </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded-full border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                  Live
-                </span>
+                {store?.is_published !== false ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full border border-emerald-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                    Live
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-full border border-amber-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                    Draft
+                  </span>
+                )}
               </div>
               <div className="font-bold text-xs text-charcoal-900 truncate">
-                {store?.name || "The Butter Room"}
+                {store?.name || "My Store"}
               </div>
               <div className="flex items-center justify-between mt-1 text-[11px] text-purple-700">
                 <span className="font-mono truncate">sellnest.com/store/{storeSlug}</span>
@@ -130,6 +136,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
                 <span className="text-charcoal-400 font-semibold uppercase">Plan</span>
                 <Link
                   href="/dashboard/billing"
+                  onClick={onCloseMobile}
                   className="font-bold text-purple-700 hover:text-purple-800 bg-purple-100/70 hover:bg-purple-100 px-2 py-0.5 rounded-full transition-colors"
                 >
                   {plan.name} Plan &rarr;
@@ -152,9 +159,9 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
                   key={item.href}
                   href={item.href}
                   onClick={onCloseMobile}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 ${
+                  className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 ${
                     isActive
-                      ? "bg-purple-50 text-purple-900 font-bold border border-purple-200/70 shadow-xs"
+                      ? "bg-purple-50 text-purple-900 font-bold border border-purple-200/70 shadow-sm"
                       : "text-charcoal-600 hover:text-charcoal-950 hover:bg-stone-100/80"
                   } ${isSidebarCollapsed ? "justify-center px-0" : ""}`}
                   title={isSidebarCollapsed ? item.label : undefined}
@@ -173,7 +180,8 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
               <div className="pt-2 mt-2 border-t border-stone-100">
                 <Link
                   href="/admin"
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-150 bg-stone-900 text-purple-300 hover:bg-stone-950 hover:text-purple-200 shadow-xs ${
+                  onClick={onCloseMobile}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-150 bg-stone-900 text-purple-300 hover:bg-stone-950 hover:text-purple-200 shadow-sm ${
                     isSidebarCollapsed ? "justify-center px-0" : ""
                   }`}
                   title={isSidebarCollapsed ? "Super Admin Panel" : undefined}
@@ -182,7 +190,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
                   {!isSidebarCollapsed && (
                     <div className="flex items-center justify-between flex-1">
                       <span>Super Admin</span>
-                      <span className="text-[9px] bg-purple-950 text-purple-300 border border-purple-800 px-1.5 py-0.2 rounded-full uppercase font-mono">
+                      <span className="text-[9px] bg-purple-950 text-purple-300 border border-purple-800 px-1.5 py-0.5 rounded-full uppercase font-mono">
                         Host
                       </span>
                     </div>
@@ -198,7 +206,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
           {!isSidebarCollapsed ? (
             <div className="p-2 rounded-2xl bg-stone-50 border border-stone-200/70 flex items-center justify-between">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
                   {user?.full_name ? user.full_name.charAt(0).toUpperCase() : "M"}
                 </div>
                 <div className="min-w-0 text-left">
@@ -223,7 +231,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
           ) : (
             <div className="flex flex-col items-center gap-2">
               <div
-                className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-xs"
+                className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shadow-sm"
                 title={user?.full_name || "Seller"}
               >
                 {user?.full_name ? user.full_name.charAt(0).toUpperCase() : "M"}

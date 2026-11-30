@@ -1,27 +1,20 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   Bell,
   CheckCircle2,
-  Package,
   ShoppingBag,
   CreditCard,
   AlertTriangle,
   Info,
-  Calendar,
   Search,
-  Filter,
   Check,
   ExternalLink,
   RefreshCw,
-  Loader2,
-  Trash2,
-  Sparkles,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
-import { AppNotification } from "@/lib/types";
 
 export default function NotificationsCenterPage() {
   const {
@@ -53,7 +46,7 @@ export default function NotificationsCenterPage() {
     if (filterTab === "unread") {
       matchesTab = !n.read;
     } else if (filterTab === "orders") {
-      matchesTab = Boolean(n.type?.startsWith("order.") || n.type === "payment.verified");
+      matchesTab = Boolean(n.type?.startsWith("order.") || n.type === "payment.verified" || n.type === "new_order");
     } else if (filterTab === "billing") {
       matchesTab = Boolean(n.type?.startsWith("upgrade.") || n.type?.startsWith("subscription."));
     } else if (filterTab === "catalog") {
@@ -126,7 +119,7 @@ export default function NotificationsCenterPage() {
           {unreadNotificationsCount > 0 && (
             <button
               onClick={() => markNotificationsAsRead()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl transition shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-xl transition shadow-sm"
             >
               <Check className="w-3.5 h-3.5" />
               Mark all read

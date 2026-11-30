@@ -15,15 +15,11 @@ import {
   Check,
 } from "lucide-react";
 
-interface HowItWorksSectionProps {
-  onOpenCreateStore: () => void;
-}
-
-export function HowItWorksSection({ onOpenCreateStore }: HowItWorksSectionProps) {
+export function HowItWorksSection() {
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const handleCopyLink = () => {
-    copyToClipboard("sellnest.store/thebutterroom");
+  const handleCopyLink = async () => {
+    await copyToClipboard("sellnest.store/thebutterroom");
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };

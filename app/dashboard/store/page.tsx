@@ -15,13 +15,12 @@ import {
   Phone,
   ShieldCheck,
   Image as ImageIcon,
-  Sparkles,
   Loader2,
-  RefreshCw,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
 import { updateStore } from "@/lib/dashboardService";
 import { copyToClipboard } from "@/lib/utils";
+import { validateSlug } from "@/lib/slugUtils";
 import { BUSINESS_CATEGORIES, getResolvedCategory } from "@/lib/businessCategories";
 import { PhoneVerificationModal } from "@/components/PhoneVerificationModal";
 
@@ -76,7 +75,8 @@ export default function MyStorePage() {
   }, [store]);
 
   const handleCopyLink = () => {
-    const fullUrl = typeof window !== "undefined" ? `${window.location.origin}/store/${slug}` : `https://sellnest.com/store/${slug}`;
+    const activeSlug = store?.slug || slug;
+    const fullUrl = typeof window !== "undefined" ? `${window.location.origin}/store/${activeSlug}` : `https://sellnest.com/store/${activeSlug}`;
     copyToClipboard(fullUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -90,16 +90,35 @@ export default function MyStorePage() {
     setErrorMessage(null);
 
     const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-    if (!cleanSlug || cleanSlug.length < 3) {
-      setErrorMessage("Store handle must be at least 3 characters long without spaces.");
+    const slugCheck = validateSlug(cleanSlug);
+    if (!slugCheck.isValid) {
+      setErrorMessage(slugCheck.error || "Invalid store handle.");
       setSaving(false);
       return;
+    }
+
+    if (cleanSlug !== store.slug) {
+      try {
+        const res = await fetch(
+          `/api/store/check-slug?slug=${encodeURIComponent(cleanSlug)}&storeId=${encodeURIComponent(store.id)}`
+        );
+        const checkData = await res.json();
+        if (!res.ok || !checkData.available) {
+          setErrorMessage(checkData.error || "This store handle is already taken or reserved.");
+          setSaving(false);
+          return;
+        }
+      } catch {
+        setErrorMessage("Could not verify store handle availability. Please try again.");
+        setSaving(false);
+        return;
+      }
     }
 
     const resolvedCategory = getResolvedCategory(category, customCategory);
 
     try {
-      const { data, error } = await updateStore(store.id, {
+      const { error } = await updateStore(store.id, {
         name: name.trim(),
         slug: cleanSlug,
         description: description.trim(),
@@ -135,6 +154,17 @@ export default function MyStorePage() {
     );
   }
 
+  if (!store) {
+    return (
+      <div className="py-20 text-center space-y-2">
+        <p className="text-sm font-bold text-charcoal-900">Store not found.</p>
+        <p className="text-xs text-charcoal-500">Please sign in with a seller account to edit store settings.</p>
+      </div>
+    );
+  }
+
+  const liveSlug = store.slug || user?.username || slug;
+
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
       {/* Header */}
@@ -150,7 +180,7 @@ export default function MyStorePage() {
 
         <div className="flex items-center gap-2.5">
           <Link
-            href={`/store/${slug}`}
+            href={`/store/${liveSlug}`}
             target="_blank"
             className="inline-flex items-center gap-1.5 bg-white hover:bg-stone-50 text-charcoal-800 font-semibold text-xs px-4 py-2.5 rounded-xl border border-stone-200 shadow-subtle transition-all"
           >
@@ -169,7 +199,7 @@ export default function MyStorePage() {
           <div>
             <div className="text-xs font-bold text-purple-950">Your Independent Storefront URL</div>
             <div className="font-mono text-xs sm:text-sm font-semibold text-purple-900 mt-0.5">
-              sellnest.com/store/{slug}
+              sellnest.com/store/{liveSlug}
             </div>
           </div>
         </div>
@@ -184,9 +214,9 @@ export default function MyStorePage() {
             <span>{copied ? "Link Copied!" : "Copy Link"}</span>
           </button>
           <Link
-            href={`/store/${slug}`}
+            href={`/store/${liveSlug}`}
             target="_blank"
-            className="flex items-center gap-1.5 bg-purple-700 hover:bg-purple-800 text-white font-semibold text-xs px-3.5 py-2 rounded-xl shadow-xs transition-colors"
+            className="flex items-center gap-1.5 bg-purple-700 hover:bg-purple-800 text-white font-semibold text-xs px-3.5 py-2 rounded-xl shadow-sm transition-colors"
           >
             <span>Visit</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -275,7 +305,7 @@ export default function MyStorePage() {
 
               {/* What is your business about? */}
               <div>
-                <label className="block text-xs font-semibold text-charcoal-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-semibold text-charcoal-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
                   <span>What is your business about?</span>
                   <span className="text-[11px] font-normal text-purple-700">Primary Craft</span>
                 </label>
@@ -484,10 +514,10 @@ export default function MyStorePage() {
                       <img
                         src={logoUrl}
                         alt="Logo"
-                        className="w-10 h-10 rounded-xl object-cover border-2 border-white/80 shadow-xs"
+                        className="w-10 h-10 rounded-xl object-cover border-2 border-white/80 shadow-sm"
                       />
                     ) : (
-                      <div className="w-10 h-10 rounded-xl bg-purple-600 text-white font-serif font-bold text-lg flex items-center justify-center border-2 border-white/80 shadow-xs">
+                      <div className="w-10 h-10 rounded-xl bg-purple-600 text-white font-serif font-bold text-lg flex items-center justify-center border-2 border-white/80 shadow-sm">
                         {name ? name.charAt(0) : "S"}
                       </div>
                     )}
@@ -519,7 +549,7 @@ export default function MyStorePage() {
                   }`}
                 >
                   <div
-                    className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                    className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
                       isPublished ? "translate-x-6" : "translate-x-0"
                     }`}
                   />

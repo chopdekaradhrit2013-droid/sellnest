@@ -1,5 +1,9 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import fs from "fs";
+import path from "path";
+import { registerServerRuntime } from "../runtimeBridge";
 
 export async function createServerSupabaseClient() {
   const cookieStore = cookies();
@@ -34,6 +38,50 @@ export async function createServerSupabaseClient() {
   });
 }
 
+/**
+ * Creates a privileged server-only Supabase client when SUPABASE_SERVICE_ROLE_KEY
+ * is configured, falling back to the cookie-aware server client otherwise.
+ */
+export async function createServiceRoleSupabaseClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  if (url && serviceRoleKey) {
+    return createSupabaseJsClient(url, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+  }
+
+  return createServerSupabaseClient();
+}
+
 export const createClient = createServerSupabaseClient;
+
+registerServerRuntime({
+  getSupabaseClient: createServiceRoleSupabaseClient,
+  readJson(key: string) {
+    try {
+      const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, "");
+      const filePath = path.resolve(process.cwd(), ".data", `${safeKey}.json`);
+      if (fs.existsSync(filePath)) {
+        return JSON.parse(fs.readFileSync(filePath, "utf-8"));
+      }
+    } catch {}
+    return undefined;
+  },
+  writeJson(key: string, value: unknown) {
+    try {
+      const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, "");
+      const dataDir = path.resolve(process.cwd(), ".data");
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+      fs.writeFileSync(path.join(dataDir, `${safeKey}.json`), JSON.stringify(value, null, 2), "utf-8");
+    } catch {}
+  },
+});
 
 

@@ -6,18 +6,13 @@ import {
   Package,
   Plus,
   Search,
-  Filter,
   Edit2,
   Trash2,
   CheckCircle2,
   AlertCircle,
   X,
-  Eye,
-  SlidersHorizontal,
-  ArrowUpDown,
   Loader2,
   Sparkles,
-  Image as ImageIcon,
   ArrowRight,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
@@ -26,14 +21,13 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
-  populateSampleDataIfEmpty,
 } from "@/lib/dashboardService";
 import { Product } from "@/lib/types";
 import { formatINR } from "@/lib/utils";
-import { canAddProduct, PLANS } from "@/lib/plans";
+import { canAddProduct } from "@/lib/plans";
 
 export default function ProductsPage() {
-  const { store, plan, loading: storeLoading } = useDashboard();
+  const { store, plan, loading: storeLoading, searchQuery: globalSearchQuery } = useDashboard();
 
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,7 +63,10 @@ export default function ProductsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const loadProducts = async () => {
-    if (!store?.id) return;
+    if (!store?.id) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await getStoreProducts(store.id);
@@ -84,8 +81,10 @@ export default function ProductsPage() {
   useEffect(() => {
     if (store?.id) {
       loadProducts();
+    } else if (!storeLoading) {
+      setLoading(false);
     }
-  }, [store?.id]);
+  }, [store?.id, storeLoading]);
 
   // Open modal for Create
   const handleOpenCreate = () => {
@@ -128,20 +127,27 @@ export default function ProductsPage() {
   // Quick 1-click toggle for Sold Out Today
   const handleToggleSoldOut = async (prod: Product, e: React.MouseEvent) => {
     e.stopPropagation();
+    setActionError(null);
     const nextState = !prod.is_sold_out;
     setProducts((prev) =>
       prev.map((p) => (p.id === prod.id ? { ...p, is_sold_out: nextState } : p))
     );
     try {
-      await updateProduct(prod.id, { is_sold_out: nextState });
+      const { error } = await updateProduct(prod.id, { is_sold_out: nextState });
+      if (error) {
+        setActionError(error);
+        await loadProducts();
+        return;
+      }
       setActionSuccess(
         nextState
           ? `Marked "${prod.name}" as Sold Out Today.`
           : `Marked "${prod.name}" as Available In Stock.`
       );
       setTimeout(() => setActionSuccess(null), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Toggle sold out error:", err);
+      setActionError(err?.message || "Could not update stock status.");
       await loadProducts();
     }
   };
@@ -189,12 +195,21 @@ export default function ProductsPage() {
       return;
     }
 
+    if (!isNaN(numStock) && numStock < 0) {
+      setActionError("Stock quantity cannot be negative.");
+      return;
+    }
+
+    const invalidVariant = variants.find((v) => !v.name.trim() || isNaN(v.price) || v.price <= 0);
+    if (invalidVariant) {
+      setActionError("Every variant must have a name and a price greater than ₹0.");
+      return;
+    }
+
     setSubmitting(true);
     setActionError(null);
 
-    const validVariants = variants
-      .filter((v) => v.name.trim() && !isNaN(v.price) && v.price > 0)
-      .map((v) => ({ ...v, name: v.name.trim() }));
+    const validVariants = variants.map((v) => ({ ...v, name: v.name.trim(), price: Number(v.price) }));
 
     try {
       if (editingProduct) {
@@ -204,12 +219,12 @@ export default function ProductsPage() {
           description: description.trim(),
           price: numPrice,
           category: category.trim(),
-          image_url: imageUrl.trim() || undefined,
+          image_url: imageUrl.trim() || (null as any),
           stock_quantity: isNaN(numStock) ? 0 : numStock,
           is_active: isActive,
           is_eggless: isEggless,
           is_sold_out: isSoldOut,
-          variants: validVariants.length > 0 ? validVariants : undefined,
+          variants: validVariants,
         });
 
         if (error) {
@@ -283,20 +298,22 @@ export default function ProductsPage() {
   }, [products]);
 
   const filteredProducts = useMemo(() => {
+    const q = (searchQuery || globalSearchQuery).toLowerCase().trim();
     return products
       .filter((p) => {
         const matchesSearch =
-          p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (p.description && p.description.toLowerCase().includes(searchQuery.toLowerCase()));
+          !q ||
+          p.name.toLowerCase().includes(q) ||
+          (p.description && p.description.toLowerCase().includes(q));
 
         const matchesCategory =
           selectedCategory === "all" || p.category === selectedCategory;
 
         const matchesStatus =
           statusFilter === "all" ||
-          (statusFilter === "active" && p.is_active && p.stock_quantity > 0) ||
+          (statusFilter === "active" && p.is_active && !p.is_sold_out && p.stock_quantity > 0) ||
           (statusFilter === "inactive" && !p.is_active) ||
-          (statusFilter === "out_of_stock" && p.stock_quantity <= 0);
+          (statusFilter === "out_of_stock" && (Boolean(p.is_sold_out) || p.stock_quantity <= 0));
 
         return matchesSearch && matchesCategory && matchesStatus;
       })
@@ -306,13 +323,22 @@ export default function ProductsPage() {
         if (sortBy === "stock") return b.stock_quantity - a.stock_quantity;
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       });
-  }, [products, searchQuery, selectedCategory, statusFilter, sortBy]);
+  }, [products, searchQuery, globalSearchQuery, selectedCategory, statusFilter, sortBy]);
 
   if (storeLoading || loading) {
     return (
       <div className="py-20 flex flex-col items-center justify-center">
         <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-3" />
         <p className="text-xs font-semibold text-charcoal-500">Loading catalog...</p>
+      </div>
+    );
+  }
+
+  if (!store) {
+    return (
+      <div className="py-20 text-center space-y-2">
+        <p className="text-sm font-bold text-charcoal-900">Store not found.</p>
+        <p className="text-xs text-charcoal-500">Please sign in or configure your store first.</p>
       </div>
     );
   }
@@ -339,7 +365,7 @@ export default function ProductsPage() {
           <button
             type="button"
             onClick={handleOpenCreate}
-            className={`inline-flex items-center gap-2 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-all shadow-xs ${
+            className={`inline-flex items-center gap-2 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-all shadow-sm ${
               !planCheck.allowed
                 ? "bg-stone-800 hover:bg-stone-900"
                 : "bg-gradient-to-r from-purple-700 to-indigo-600 hover:from-purple-800 hover:to-indigo-700 shadow-purple-glow hover:shadow-purple-glow-lg"
@@ -365,7 +391,7 @@ export default function ProductsPage() {
           </div>
           <Link
             href="/dashboard/billing"
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold shrink-0 transition-colors shadow-xs"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold shrink-0 transition-colors shadow-sm"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Upgrade Plan</span>
@@ -378,6 +404,24 @@ export default function ProductsPage() {
         <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2 animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span className="font-semibold">{actionSuccess}</span>
+        </div>
+      )}
+
+      {/* Page-level Error Banner */}
+      {actionError && !isModalOpen && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-2 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span className="font-semibold">{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-rose-500 hover:text-rose-700 font-bold px-1.5"
+            aria-label="Dismiss error"
+          >
+            &times;
+          </button>
         </div>
       )}
 
@@ -452,7 +496,7 @@ export default function ProductsPage() {
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 bg-charcoal-900 hover:bg-black text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs transition-all"
+            className="inline-flex items-center gap-2 bg-charcoal-900 hover:bg-black text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-sm transition-all"
           >
             <Plus className="w-4 h-4" />
             <span>Add New Product</span>
@@ -483,20 +527,20 @@ export default function ProductsPage() {
                   {/* Status badges */}
                   <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
                     {prod.is_sold_out ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white px-2 py-0.5 rounded-md shadow-xs animate-pulse">
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white px-2 py-0.5 rounded-md shadow-sm animate-pulse">
                         Sold Out Today
                       </span>
                     ) : prod.stock_quantity <= 0 ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white px-2 py-0.5 rounded-md shadow-xs">
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white px-2 py-0.5 rounded-md shadow-sm">
                         Out of Stock
                       </span>
                     ) : prod.stock_quantity <= 5 ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white px-2 py-0.5 rounded-md shadow-xs">
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white px-2 py-0.5 rounded-md shadow-sm">
                         Low Stock ({prod.stock_quantity})
                       </span>
                     ) : null}
                     {prod.is_eggless && (
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2 py-0.5 rounded-md shadow-xs">
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2 py-0.5 rounded-md shadow-sm">
                         Eggless
                       </span>
                     )}
@@ -538,7 +582,7 @@ export default function ProductsPage() {
                   <button
                     type="button"
                     onClick={(e) => handleToggleSoldOut(prod, e)}
-                    className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1 shadow-2xs ${
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1 shadow-sm ${
                       prod.is_sold_out
                         ? "bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100"
                         : "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100"
@@ -574,7 +618,7 @@ export default function ProductsPage() {
 
       {/* Add / Edit Product Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div
             className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-stone-200 overflow-hidden max-h-[90vh] flex flex-col justify-between"
             onClick={(e) => e.stopPropagation()}
@@ -863,7 +907,7 @@ export default function ProductsPage() {
 
       {/* Delete Confirmation Dialog */}
       {deleteConfirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/60 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/60 backdrop-blur-sm animate-in fade-in">
           <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-stone-200 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 mx-auto flex items-center justify-center">
               <Trash2 className="w-6 h-6" />
@@ -873,10 +917,18 @@ export default function ProductsPage() {
               Are you sure you want to remove this product from your store? This action cannot be
               undone.
             </p>
+            {actionError && (
+              <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                {actionError}
+              </p>
+            )}
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setDeleteConfirmId(null)}
+                onClick={() => {
+                  setDeleteConfirmId(null);
+                  setActionError(null);
+                }}
                 className="flex-1 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-charcoal-700 hover:bg-stone-50"
               >
                 Cancel
@@ -884,7 +936,7 @@ export default function ProductsPage() {
               <button
                 type="button"
                 onClick={() => handleDeleteProduct(deleteConfirmId)}
-                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white shadow-xs"
+                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white shadow-sm"
               >
                 Yes, Delete
               </button>
@@ -895,7 +947,7 @@ export default function ProductsPage() {
 
       {/* UPGRADE PROMPT MODAL */}
       {showUpgradeModal && (
-        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-5 animate-in fade-in zoom-in-95">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">

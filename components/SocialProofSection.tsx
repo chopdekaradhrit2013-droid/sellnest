@@ -12,7 +12,6 @@ import {
   Palette,
   Flame,
   Check,
-  ArrowUpRight,
 } from "lucide-react";
 
 interface CategoryShowcase {
@@ -128,7 +127,7 @@ export function SocialProofSection() {
                 onClick={() => setActiveCategory(cat.id)}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition-all ${
                   isActive
-                    ? "bg-charcoal-900 text-white shadow-md scale-102"
+                    ? "bg-charcoal-900 text-white shadow-md scale-[1.02]"
                     : "bg-white text-charcoal-700 hover:text-charcoal-950 hover:bg-stone-100 border border-stone-200/90 shadow-subtle"
                 }`}
               >

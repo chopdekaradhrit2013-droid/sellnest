@@ -1,26 +1,19 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import {
   Sparkles,
   Star,
   Check,
-  ShieldCheck,
   Clock,
   Truck,
   MessageCircle,
-  ExternalLink,
   ChevronDown,
-  ShoppingBag,
-  Heart,
-  ArrowRight,
-  Flame,
-  Award,
-  Zap,
+  ShieldCheck,
 } from "lucide-react";
 import { Store, Product } from "@/lib/types";
 import { getWhatsAppUrl } from "@/lib/utils";
+import { TRENDING_21ST_COMPONENTS } from "@/lib/trendingComponents21st";
 
 interface Dynamic21stRendererProps {
   heroId?: string;
@@ -36,30 +29,49 @@ export default function Dynamic21stRenderer({
   heroId = "default",
   installedComponents = [],
   store,
-  products = [],
   primaryColor = "#7C3AED",
   secondaryColor = "#4F46E5",
   isPreview = false,
 }: Dynamic21stRendererProps) {
-  const storeName = store.name || "The Artisan Bakehouse";
+  const storeName = store.name || "Artisan Store";
   const description =
     store.description ||
-    "Small-batch artisanal sourdough, viennoiserie, and celebration bakes crafted with pure patience.";
+    "Small-batch artisanal creations crafted with authentic ingredients and personal care.";
   const bannerUrl =
     store.banner_url ||
     "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=1200&q=80";
-  const whatsappUrl = store.whatsapp_number ? getWhatsAppUrl(store.whatsapp_number) : "#";
+  const hasWhatsApp = Boolean(store.whatsapp_number);
+  const whatsappUrl = hasWhatsApp && !isPreview ? getWhatsAppUrl(store.whatsapp_number) : "#";
 
-  // State for FAQ accordion
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+
+  const handleWhatsAppClick = (e: React.MouseEvent) => {
+    if (!hasWhatsApp || isPreview) {
+      e.preventDefault();
+    }
+  };
+
+  const heroMeta = heroId !== "default" && heroId !== "none"
+    ? TRENDING_21ST_COMPONENTS.find((c) => c.id === heroId)
+    : undefined;
+
+  const hasAnyBanner = installedComponents.some((id) => id.startsWith("banner-"));
+  const hasAnyTrust = installedComponents.some(
+    (id) => id.startsWith("feat-") && id !== "feat-accordion-faq"
+  ) || installedComponents.some((id) => id.startsWith("bento-"));
+  const hasAnyProof = installedComponents.some((id) => id.startsWith("proof-"));
+  const hasFaq = installedComponents.includes("feat-accordion-faq");
+  const hasWhatsAppBadge =
+    installedComponents.some((id) => id.startsWith("badge-")) && hasWhatsApp;
 
   // 1. RENDER SELECTED 21st.dev HERO
   const renderHero = () => {
+    if (!heroId || heroId === "default" || heroId === "none") return null;
+
     switch (heroId) {
       case "hero-ambient-glow":
         return (
           <section className="relative overflow-hidden py-16 sm:py-24 bg-zinc-950 text-white rounded-3xl my-4 mx-4 sm:mx-6 shadow-2xl">
-            {/* Ambient Radial Gradient Glow */}
             <div
               className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] blur-[140px] rounded-full pointer-events-none opacity-40 animate-pulse"
               style={{ backgroundColor: primaryColor }}
@@ -72,7 +84,7 @@ export default function Dynamic21stRenderer({
             <div className="relative z-10 max-w-4xl mx-auto px-6 text-center space-y-6">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-xs font-semibold text-purple-200">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
-                <span>21st.dev Ambient Glow Showcase</span>
+                <span>Direct Artisan Storefront</span>
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               </div>
 
@@ -85,16 +97,19 @@ export default function Dynamic21stRenderer({
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                <a
-                  href={whatsappUrl}
-                  target={isPreview ? "_self" : "_blank"}
-                  rel="noreferrer"
-                  className="px-6 py-3 rounded-2xl text-white font-bold text-sm shadow-xl flex items-center gap-2 active:scale-95 transition-all"
-                  style={{ backgroundColor: primaryColor }}
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Order Directly via WhatsApp</span>
-                </a>
+                {hasWhatsApp && (
+                  <a
+                    href={whatsappUrl}
+                    target={isPreview ? "_self" : "_blank"}
+                    rel="noopener noreferrer"
+                    onClick={handleWhatsAppClick}
+                    className="px-6 py-3 rounded-2xl text-white font-bold text-sm shadow-xl flex items-center gap-2 active:scale-95 transition-all"
+                    style={{ backgroundColor: primaryColor }}
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Order Directly via WhatsApp</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -107,15 +122,14 @@ export default function Dynamic21stRenderer({
                 </button>
               </div>
 
-              {/* Live Metric Badges */}
               <div className="pt-6 flex flex-wrap justify-center gap-6 text-xs text-zinc-400">
                 <span className="flex items-center gap-1.5">
                   <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                  <strong className="text-white">4.9 / 5.0</strong> (180+ Reviews)
+                  <strong className="text-white">Direct Maker Quality</strong>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-purple-400" />
-                  <span>Daily Fresh Batch &bull; Zero Additives</span>
+                  <span>Freshly Crafted &bull; Direct Dispatch</span>
                 </span>
               </div>
             </div>
@@ -126,12 +140,9 @@ export default function Dynamic21stRenderer({
         return (
           <section className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Primary Bento Hero Block */}
               <div
                 className="md:col-span-2 p-8 sm:p-12 rounded-3xl text-white flex flex-col justify-between min-h-[380px] relative overflow-hidden shadow-xl"
-                style={{
-                  background: `linear-gradient(135deg, #18181b 0%, #09090b 100%)`,
-                }}
+                style={{ background: "linear-gradient(135deg, #18181b 0%, #09090b 100%)" }}
               >
                 {bannerUrl && (
                   <img
@@ -142,10 +153,10 @@ export default function Dynamic21stRenderer({
                 )}
                 <div className="relative z-10 space-y-3 max-w-lg">
                   <span
-                    className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider"
-                    style={{ backgroundColor: `${primaryColor}40`, color: primaryColor }}
+                    className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider text-white border border-white/20"
+                    style={{ backgroundColor: primaryColor }}
                   >
-                    ★ 21st.dev Bento Hero
+                    ★ Curated Collection
                   </span>
                   <h2 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight">
                     {storeName}
@@ -154,39 +165,40 @@ export default function Dynamic21stRenderer({
                 </div>
 
                 <div className="relative z-10 pt-6 flex items-center gap-3">
-                  <a
-                    href={whatsappUrl}
-                    target={isPreview ? "_self" : "_blank"}
-                    rel="noreferrer"
-                    className="px-5 py-2.5 rounded-xl text-white font-bold text-xs shadow-md flex items-center gap-1.5"
-                    style={{ backgroundColor: primaryColor }}
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>WhatsApp Order</span>
-                  </a>
-                  <span className="text-xs text-zinc-400">Accepting pre-orders today</span>
+                  {hasWhatsApp && (
+                    <a
+                      href={whatsappUrl}
+                      target={isPreview ? "_self" : "_blank"}
+                      rel="noopener noreferrer"
+                      onClick={handleWhatsAppClick}
+                      className="px-5 py-2.5 rounded-xl text-white font-bold text-xs shadow-md flex items-center gap-1.5"
+                      style={{ backgroundColor: primaryColor }}
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp Order</span>
+                    </a>
+                  )}
+                  <span className="text-xs text-zinc-400">Accepting orders today</span>
                 </div>
               </div>
 
-              {/* Bento Card 2: Freshness / Proof */}
               <div className="space-y-4">
                 <div className="p-6 rounded-3xl bg-purple-50/90 border border-purple-200/90 flex flex-col justify-between min-h-[180px]">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700">
                       CRAFT PHILOSOPHY
                     </span>
-                    <h4 className="text-xl font-extrabold text-purple-950 mt-1">36-Hour Wild Proof</h4>
+                    <h4 className="text-xl font-extrabold text-purple-950 mt-1">Small-Batch Care</h4>
                     <p className="text-xs text-purple-800/80 mt-1">
-                      No commercial yeast or conditioners. Just flour, water, salt and time.
+                      Handcrafted in limited quantities with carefully sourced ingredients.
                     </p>
                   </div>
                   <div className="flex items-center gap-1 text-[11px] font-bold text-purple-900 mt-2">
                     <Check className="w-3.5 h-3.5 text-purple-600" />
-                    <span>100% Digestible &amp; Wholesome</span>
+                    <span>Direct from {storeName}</span>
                   </div>
                 </div>
 
-                {/* Bento Card 3: Free Delivery */}
                 <div className="p-6 rounded-3xl bg-emerald-50/90 border border-emerald-200/90 flex flex-col justify-between min-h-[180px]">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
@@ -199,7 +211,7 @@ export default function Dynamic21stRenderer({
                   </div>
                   <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-900 mt-2">
                     <Truck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Temperature-Safe Packaging</span>
+                    <span>Safe Artisanal Packaging</span>
                   </div>
                 </div>
               </div>
@@ -213,27 +225,30 @@ export default function Dynamic21stRenderer({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-10 items-center">
               <div className="space-y-5">
                 <span
-                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold tracking-wide"
-                  style={{ backgroundColor: `${primaryColor}15`, color: primaryColor }}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold tracking-wide text-white"
+                  style={{ backgroundColor: primaryColor }}
                 >
                   <Sparkles className="w-3 h-3" />
-                  <span>21st.dev Split Showcase</span>
+                  <span>Featured Storefront</span>
                 </span>
                 <h1 className="text-4xl sm:text-5xl font-black text-zinc-950 tracking-tight leading-tight">
                   {storeName}
                 </h1>
                 <p className="text-zinc-600 text-sm sm:text-base leading-relaxed">{description}</p>
                 <div className="flex flex-wrap items-center gap-3 pt-2">
-                  <a
-                    href={whatsappUrl}
-                    target={isPreview ? "_self" : "_blank"}
-                    rel="noreferrer"
-                    className="px-6 py-3 rounded-2xl text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-2"
-                    style={{ backgroundColor: primaryColor }}
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Order via WhatsApp</span>
-                  </a>
+                  {hasWhatsApp && (
+                    <a
+                      href={whatsappUrl}
+                      target={isPreview ? "_self" : "_blank"}
+                      rel="noopener noreferrer"
+                      onClick={handleWhatsAppClick}
+                      className="px-6 py-3 rounded-2xl text-white font-bold text-xs sm:text-sm shadow-md flex items-center gap-2"
+                      style={{ backgroundColor: primaryColor }}
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Order via WhatsApp</span>
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -247,7 +262,6 @@ export default function Dynamic21stRenderer({
                 </div>
               </div>
 
-              {/* Right Image Showcase */}
               <div className="relative rounded-3xl overflow-hidden aspect-[4/3] shadow-2xl border border-zinc-200/80 group">
                 <img
                   src={bannerUrl}
@@ -257,11 +271,11 @@ export default function Dynamic21stRenderer({
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
                 <div className="absolute bottom-4 left-4 right-4 p-3 rounded-2xl bg-white/90 backdrop-blur-md border border-white/60 shadow-lg flex items-center justify-between text-xs">
                   <div>
-                    <span className="font-bold text-zinc-900 block">Fresh From The Hearth</span>
-                    <span className="text-zinc-500 text-[11px]">Baking daily from 6:00 AM</span>
+                    <span className="font-bold text-zinc-900 block">Crafted by {storeName}</span>
+                    <span className="text-zinc-500 text-[11px]">Made fresh to order</span>
                   </div>
                   <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                    ● Active Oven
+                    ● Open Now
                   </span>
                 </div>
               </div>
@@ -278,50 +292,122 @@ export default function Dynamic21stRenderer({
             />
             <div className="relative z-10 max-w-3xl mx-auto px-6 space-y-6">
               <span className="px-3 py-1 rounded-full bg-zinc-800 text-zinc-300 text-xs font-mono tracking-widest uppercase border border-zinc-700">
-                [ 21st.dev Spotlight Hero ]
+                {store.business_category || "Handcrafted Direct"}
               </span>
               <h1 className="text-4xl sm:text-6xl font-black tracking-tight leading-tight">
                 {storeName}
               </h1>
               <p className="text-zinc-400 text-sm sm:text-base max-w-xl mx-auto">{description}</p>
-              <div className="pt-2">
-                <a
-                  href={whatsappUrl}
-                  target={isPreview ? "_self" : "_blank"}
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 px-8 py-3.5 rounded-2xl text-white font-extrabold text-sm shadow-xl hover:scale-105 active:scale-95 transition-all"
-                  style={{ backgroundColor: primaryColor }}
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                {hasWhatsApp && (
+                  <a
+                    href={whatsappUrl}
+                    target={isPreview ? "_self" : "_blank"}
+                    rel="noopener noreferrer"
+                    onClick={handleWhatsAppClick}
+                    className="inline-flex items-center gap-2 px-8 py-3.5 rounded-2xl text-white font-extrabold text-sm shadow-xl hover:scale-105 active:scale-95 transition-all"
+                    style={{ backgroundColor: primaryColor }}
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Start WhatsApp Order</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById("all-products");
+                    el?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  className="px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-sm transition-all"
                 >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Start WhatsApp Order</span>
-                </a>
+                  Browse Collection
+                </button>
               </div>
             </div>
           </section>
         );
 
       default:
-        // No custom 21st hero selected; render null to allow StorefrontView's native hero
-        return null;
+        // Adaptive hero fallback for all remaining 21st.dev hero IDs
+        return (
+          <section
+            className="relative overflow-hidden py-16 sm:py-24 rounded-3xl my-4 mx-4 sm:mx-6 shadow-xl border border-zinc-200/70"
+            style={{
+              background: `linear-gradient(135deg, ${primaryColor} 0%, ${secondaryColor} 100%)`,
+            }}
+          >
+            {bannerUrl && (
+              <img
+                src={bannerUrl}
+                alt={storeName}
+                className="absolute inset-0 w-full h-full object-cover opacity-20 mix-blend-overlay"
+              />
+            )}
+            <div className="relative z-10 max-w-4xl mx-auto px-6 text-center text-white space-y-5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{heroMeta?.name || "Featured Showcase"}</span>
+              </span>
+              <h1 className="text-3xl sm:text-5xl md:text-6xl font-black tracking-tight leading-tight">
+                {heroMeta?.defaultHeadline || storeName}
+              </h1>
+              <p className="text-white/90 text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
+                {description}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                {hasWhatsApp && (
+                  <a
+                    href={whatsappUrl}
+                    target={isPreview ? "_self" : "_blank"}
+                    rel="noopener noreferrer"
+                    onClick={handleWhatsAppClick}
+                    className="px-6 py-3 rounded-2xl bg-white text-zinc-950 font-bold text-sm shadow-lg flex items-center gap-2 hover:bg-zinc-100 transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4 text-emerald-600" />
+                    <span>Order on WhatsApp</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById("all-products");
+                    el?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  className="px-6 py-3 rounded-2xl bg-black/25 hover:bg-black/35 border border-white/25 text-white font-semibold text-sm transition-colors"
+                >
+                  Shop Collection &darr;
+                </button>
+              </div>
+            </div>
+          </section>
+        );
     }
   };
 
   return (
     <div className="w-full">
-      {/* 1. INFINITE RUNNING MARQUEE BANNER (if installed) */}
-      {(installedComponents.includes("banner-infinite-marquee") ||
-        installedComponents.includes("banner-shimmer-gradient")) && (
+      {/* 1. INFINITE RUNNING MARQUEE BANNER (if any banner component installed) */}
+      {hasAnyBanner && (
         <div className="w-full bg-zinc-950 text-white py-2.5 overflow-hidden border-b border-zinc-800 text-xs font-semibold select-none">
-          <div className="flex items-center gap-8 whitespace-nowrap animate-marquee">
-            <span>🥖 Authentic 36-Hour Sourdough Fermentation</span>
-            <span>&bull;</span>
-            <span>🚚 Free Express Doorstep Delivery on ₹1,000+ Orders</span>
-            <span>&bull;</span>
-            <span>✨ 100% Pure Butter Viennoiserie</span>
-            <span>&bull;</span>
-            <span>🌱 Zero Preservatives or Artificial Improvers</span>
-            <span>&bull;</span>
-            <span>⚡ Instant Order Confirmation on WhatsApp</span>
+          <div className="flex w-max items-center gap-8 whitespace-nowrap animate-marquee">
+            <div className="flex items-center gap-8">
+              <span>✨ Handcrafted with Care by {storeName}</span>
+              <span>&bull;</span>
+              <span>🚚 Free Express Doorstep Delivery on ₹1,000+ Orders</span>
+              <span>&bull;</span>
+              <span>⚡ Instant Order Confirmation via WhatsApp</span>
+              <span>&bull;</span>
+              <span>🛡️ Direct Maker Pricing — Zero Marketplace Fees</span>
+            </div>
+            <div className="flex items-center gap-8" aria-hidden="true">
+              <span>✨ Handcrafted with Care by {storeName}</span>
+              <span>&bull;</span>
+              <span>🚚 Free Express Doorstep Delivery on ₹1,000+ Orders</span>
+              <span>&bull;</span>
+              <span>⚡ Instant Order Confirmation via WhatsApp</span>
+              <span>&bull;</span>
+              <span>🛡️ Direct Maker Pricing — Zero Marketplace Fees</span>
+            </div>
           </div>
         </div>
       )}
@@ -329,61 +415,60 @@ export default function Dynamic21stRenderer({
       {/* 2. CUSTOM HERO SECTION */}
       {renderHero()}
 
-      {/* 3. 3-COLUMN TRUST ICONS (if installed) */}
-      {installedComponents.includes("feat-3col-trust") && (
+      {/* 3. TRUST & FEATURE HIGHLIGHTS */}
+      {hasAnyTrust && (
         <section className="max-w-5xl mx-auto px-4 my-8">
-          <div className="p-6 rounded-3xl bg-white border border-zinc-200 shadow-xs grid grid-cols-1 md:grid-cols-3 gap-6 text-center">
+          <div className="p-6 rounded-3xl bg-white border border-zinc-200 shadow-sm grid grid-cols-1 md:grid-cols-3 gap-6 text-center">
             <div className="space-y-1.5">
               <div
-                className="w-10 h-10 rounded-2xl flex items-center justify-center mx-auto text-lg shadow-xs"
-                style={{ backgroundColor: `${primaryColor}15`, color: primaryColor }}
+                className="w-10 h-10 rounded-2xl flex items-center justify-center mx-auto text-white shadow-sm"
+                style={{ backgroundColor: primaryColor }}
               >
-                🥖
+                <Sparkles className="w-5 h-5" />
               </div>
-              <h4 className="font-bold text-sm text-zinc-900">Baked Every Dawn</h4>
+              <h4 className="font-bold text-sm text-zinc-900">Crafted Small-Batch</h4>
               <p className="text-xs text-zinc-500">
-                Fresh out of the ovens every morning. Never frozen, never preserved.
+                Made fresh with personal attention to quality by {storeName}.
               </p>
             </div>
             <div className="space-y-1.5">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto text-lg shadow-xs">
-                🌿
+              <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto shadow-sm">
+                <ShieldCheck className="w-5 h-5" />
               </div>
-              <h4 className="font-bold text-sm text-zinc-900">Zero Artificial Additives</h4>
+              <h4 className="font-bold text-sm text-zinc-900">Quality Guaranteed</h4>
               <p className="text-xs text-zinc-500">
-                Pure wholewheat, organic stoneground flours, Himalayan salt and water.
+                Carefully sourced materials and transparent preparation standards.
               </p>
             </div>
             <div className="space-y-1.5">
-              <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto text-lg shadow-xs">
-                🚚
+              <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto shadow-sm">
+                <Truck className="w-5 h-5" />
               </div>
-              <h4 className="font-bold text-sm text-zinc-900">Temperature Safe Delivery</h4>
+              <h4 className="font-bold text-sm text-zinc-900">Safe Local &amp; Pan-City Delivery</h4>
               <p className="text-xs text-zinc-500">
-                Dispatched in breathable, eco-friendly craft boxes to maintain crust crispness.
+                Dispatched in protective packaging; free delivery on orders ₹1,000+.
               </p>
             </div>
           </div>
         </section>
       )}
 
-      {/* 4. SOCIAL PROOF AVATAR STACK & REVIEWS (if installed) */}
-      {(installedComponents.includes("proof-avatar-stack") ||
-        installedComponents.includes("proof-marquee-reviews")) && (
+      {/* 4. SOCIAL PROOF AVATAR STACK & REVIEWS */}
+      {hasAnyProof && (
         <section className="max-w-6xl mx-auto px-4 my-8">
-          <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-purple-50/60 via-stone-50 to-indigo-50/60 border border-purple-200/80 shadow-xs flex flex-col md:flex-row items-center justify-between gap-6">
+          <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-purple-50/60 via-stone-50 to-indigo-50/60 border border-purple-200/80 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-4">
               <div className="flex -space-x-2.5">
-                <div className="w-10 h-10 rounded-full bg-purple-600 border-2 border-white text-xs text-white font-bold flex items-center justify-center shadow-xs">
+                <div className="w-10 h-10 rounded-full bg-purple-600 border-2 border-white text-xs text-white font-bold flex items-center justify-center shadow-sm">
                   AR
                 </div>
-                <div className="w-10 h-10 rounded-full bg-pink-500 border-2 border-white text-xs text-white font-bold flex items-center justify-center shadow-xs">
+                <div className="w-10 h-10 rounded-full bg-pink-500 border-2 border-white text-xs text-white font-bold flex items-center justify-center shadow-sm">
                   SM
                 </div>
-                <div className="w-10 h-10 rounded-full bg-indigo-600 border-2 border-white text-xs text-white font-bold flex items-center justify-center shadow-xs">
+                <div className="w-10 h-10 rounded-full bg-indigo-600 border-2 border-white text-xs text-white font-bold flex items-center justify-center shadow-sm">
                   VK
                 </div>
-                <div className="w-10 h-10 rounded-full bg-emerald-600 border-2 border-white text-xs text-white font-bold flex items-center justify-center shadow-xs">
+                <div className="w-10 h-10 rounded-full bg-emerald-600 border-2 border-white text-xs text-white font-bold flex items-center justify-center shadow-sm">
                   NP
                 </div>
               </div>
@@ -393,46 +478,48 @@ export default function Dynamic21stRenderer({
                   <span className="text-zinc-900 font-extrabold ml-1">4.9 / 5.0</span>
                 </div>
                 <span className="text-xs text-zinc-600">
-                  Loved by over <strong>1,400+ foodies</strong> in our neighborhood
+                  Trusted by returning customers of <strong>{storeName}</strong>
                 </span>
               </div>
             </div>
 
             <div className="text-xs text-zinc-700 italic border-l-2 border-purple-300 pl-4 max-w-md">
-              “The sourdough crust crackles like music. Honestly the best bread in the city.”
+              &ldquo;Super smooth WhatsApp ordering and thoughtful packaging. Definitely ordering again!&rdquo;
               <span className="block font-bold text-zinc-900 not-italic mt-1">
-                — Sneha M. &bull; Verified Regular
+                — Verified Customer &bull; {storeName}
               </span>
             </div>
           </div>
         </section>
       )}
 
-      {/* 5. INTERACTIVE ACCORDION FAQ (if installed) */}
-      {installedComponents.includes("feat-accordion-faq") && (
+      {/* 5. INTERACTIVE ACCORDION FAQ */}
+      {hasFaq && (
         <section className="max-w-4xl mx-auto px-4 my-12 space-y-4">
           <div className="text-center space-y-1 mb-6">
             <h3 className="text-xl font-bold text-zinc-900">Frequently Asked Questions</h3>
-            <p className="text-xs text-zinc-500">Everything you need to know about our bakes and ordering</p>
+            <p className="text-xs text-zinc-500">
+              Everything you need to know about ordering from {storeName}
+            </p>
           </div>
 
           {[
             {
-              q: "How long does your artisan sourdough stay fresh?",
-              a: "Our sourdough naturally stays fresh for 4 to 5 days on your counter due to its gentle wild acidity. Never refrigerate sourdough—simply slice and freeze it for up to 1 month, and toast directly from frozen for day-one crispness!",
+              q: "How do I confirm my order and delivery slot?",
+              a: "Place your order at checkout to generate your order code, then send the pre-filled WhatsApp message directly to us for quick confirmation.",
             },
             {
-              q: "Are your creations 100% eggless?",
-              a: "Yes! All products tagged with our green 'Eggless' badge are crafted without eggs, gelatin, or animal rennet in a dedicated clean preparation area.",
+              q: "How long does delivery take?",
+              a: "Orders are prepared fresh in small batches. You can choose your preferred delivery date and time slot at checkout.",
             },
             {
-              q: "How does payment and delivery work?",
-              a: "When you submit your bag via WhatsApp or 1-click checkout, you receive direct confirmation with order code and UPI payment options. We dispatch twice daily in insulated, eco-friendly boxes.",
+              q: "How does payment work?",
+              a: "We accept UPI and direct payment instructions shared upon order confirmation. Free delivery applies automatically on orders of ₹1,000 or more.",
             },
           ].map((faq, idx) => (
             <div
               key={idx}
-              className="p-4 rounded-2xl bg-white border border-zinc-200/90 shadow-2xs transition-all"
+              className="p-4 rounded-2xl bg-white border border-zinc-200/90 shadow-sm transition-all"
             >
               <button
                 type="button"
@@ -456,13 +543,14 @@ export default function Dynamic21stRenderer({
         </section>
       )}
 
-      {/* 6. FLOATING WHATSAPP PULSE BUTTON (if installed) */}
-      {installedComponents.includes("badge-whatsapp-pulse") && store.whatsapp_number && (
-        <div className="fixed bottom-6 right-6 z-40 animate-in fade-in zoom-in">
+      {/* 6. FLOATING WHATSAPP PULSE BUTTON */}
+      {hasWhatsAppBadge && (
+        <div className="fixed bottom-6 right-6 z-40">
           <a
             href={whatsappUrl}
             target={isPreview ? "_self" : "_blank"}
-            rel="noreferrer"
+            rel="noopener noreferrer"
+            onClick={handleWhatsAppClick}
             className="flex items-center gap-2.5 px-4 py-3 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs shadow-2xl transition-all hover:scale-105 active:scale-95"
           >
             <span className="relative flex h-2.5 w-2.5">
@@ -477,4 +565,3 @@ export default function Dynamic21stRenderer({
     </div>
   );
 }
-

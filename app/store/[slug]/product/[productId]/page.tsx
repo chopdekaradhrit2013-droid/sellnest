@@ -1,16 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ShoppingBag,
   MessageCircle,
-  Sparkles,
-  Check,
   CheckCircle2,
-  Clock,
   ShieldCheck,
   Truck,
   Plus,
@@ -23,7 +20,7 @@ import {
 } from "lucide-react";
 import { Store, Product } from "@/lib/types";
 import { formatINR, getWhatsAppUrl, copyToClipboard } from "@/lib/utils";
-import { getStoreBySlug, getProductById, getStoreProducts } from "@/lib/dashboardService";
+import { getStoreBySlug, getStoreProducts } from "@/lib/dashboardService";
 import { getThemeConfig, getFontFamilyClass } from "@/lib/themes";
 
 export default function ProductDetailPage() {
@@ -32,6 +29,7 @@ export default function ProductDetailPage() {
   const slug = (params.slug as string)?.toLowerCase() || "";
   const productId = (params.productId as string) || "";
   const storageCartKey = `sellnest_cart_${slug}`;
+  const storageVariantKey = `sellnest_cart_variants_${slug}`;
 
   const [store, setStore] = useState<Store | null>(null);
   const [product, setProduct] = useState<Product | null>(null);
@@ -56,6 +54,15 @@ export default function ProductDetailPage() {
   const [orderSent, setOrderSent] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Load existing cart count from localStorage
   useEffect(() => {
@@ -64,8 +71,13 @@ export default function ProductDetailPage() {
       const saved = localStorage.getItem(storageCartKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        const count = Object.values(parsed).reduce((sum: number, q: any) => sum + (Number(q) || 0), 0);
-        setCartCount(count);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const count = Object.values(parsed).reduce(
+            (sum: number, q: any) => sum + (Number(q) || 0),
+            0
+          );
+          setCartCount(count);
+        }
       }
     } catch (e) {
       console.warn("Could not read cart:", e);
@@ -76,15 +88,16 @@ export default function ProductDetailPage() {
     async function loadData() {
       setLoading(true);
       try {
-        const { store: storeData } = await getStoreBySlug(slug, true);
-        if (!storeData) {
+        const { store: storeData, isUnpublished } = await getStoreBySlug(slug, false);
+        if (!storeData || isUnpublished || !storeData.is_published) {
+          setStore(null);
           setLoading(false);
           return;
         }
         setStore(storeData);
 
         const allProds = await getStoreProducts(storeData.id);
-        const prod = allProds.find((p) => p.id === productId);
+        const prod = allProds.find((p) => p.id === productId && p.is_active !== false);
 
         if (prod) {
           setProduct(prod);
@@ -92,12 +105,18 @@ export default function ProductDetailPage() {
           setSelectedImage(initialImg);
 
           if (prod.variants && prod.variants.length > 0) {
-            setSelectedVariant(prod.variants[0].name);
+            const firstAvailable = prod.variants.find((v) => v.in_stock !== false) || prod.variants[0];
+            setSelectedVariant(firstAvailable.name);
           }
 
-          // Related products in same category
           const related = allProds
-            .filter((p) => p.id !== prod.id && (p.category === prod.category || !p.category))
+            .filter(
+              (p) =>
+                p.id !== prod.id &&
+                p.is_active !== false &&
+                !p.is_sold_out &&
+                (p.category === prod.category || !p.category)
+            )
             .slice(0, 3);
           setRelatedProducts(related);
         }
@@ -110,16 +129,29 @@ export default function ProductDetailPage() {
 
     if (slug && productId) {
       loadData();
+    } else {
+      setLoading(false);
     }
   }, [slug, productId]);
 
-  const saveToLocalCart = (prodId: string, qty: number) => {
+  const saveToLocalCart = (prodId: string, qty: number, variantName?: string | null) => {
     if (typeof window === "undefined") return;
     try {
       const saved = localStorage.getItem(storageCartKey);
-      const currentCart = saved ? JSON.parse(saved) : {};
-      currentCart[prodId] = (currentCart[prodId] || 0) + qty;
+      const parsed = saved ? JSON.parse(saved) : {};
+      const currentCart = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      const maxStock = product && product.stock_quantity > 0 ? product.stock_quantity : Infinity;
+      currentCart[prodId] = Math.min(maxStock, (Number(currentCart[prodId]) || 0) + qty);
       localStorage.setItem(storageCartKey, JSON.stringify(currentCart));
+
+      if (variantName) {
+        const savedV = localStorage.getItem(storageVariantKey);
+        const parsedV = savedV ? JSON.parse(savedV) : {};
+        const currentVariants =
+          parsedV && typeof parsedV === "object" && !Array.isArray(parsedV) ? parsedV : {};
+        currentVariants[prodId] = variantName;
+        localStorage.setItem(storageVariantKey, JSON.stringify(currentVariants));
+      }
 
       const newCount = Object.values(currentCart).reduce(
         (sum: number, q: any) => sum + (Number(q) || 0),
@@ -142,14 +174,15 @@ export default function ProductDetailPage() {
 
   const handleAddToCart = () => {
     if (!product || product.is_sold_out) return;
-    saveToLocalCart(product.id, quantity);
+    saveToLocalCart(product.id, quantity, selectedVariant);
     setAddedToast(true);
-    setTimeout(() => setAddedToast(false), 2500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setAddedToast(false), 2500);
   };
 
   const handleBuyNow = () => {
     if (!product || product.is_sold_out) return;
-    saveToLocalCart(product.id, quantity);
+    saveToLocalCart(product.id, quantity, selectedVariant);
     router.push(`/store/${slug}/checkout`);
   };
 
@@ -203,18 +236,22 @@ export default function ProductDetailPage() {
       return;
     }
 
-    const message = `👋 Hello ${store.name}! I'd like to order from your SellNest storefront:\n\n📦 *Product:* ${product.name}\n🔢 *Quantity:* ${quantity}\n💰 *Price:* ${formatINR(product.price * quantity)} (₹${product.price} each)\n\n👤 *My Details:*\n• Name: ${customerName}\n• WhatsApp: ${customerPhone}\n• Delivery Area: ${customerAddress || "Pickup / To confirm"}${
+    const cleanPhone = customerPhone.replace(/[^0-9]/g, "");
+    if (cleanPhone.length < 10) {
+      setOrderError("Please enter a valid 10-digit WhatsApp mobile number.");
+      return;
+    }
+
+    const variantLabel = selectedVariant ? ` (${selectedVariant})` : "";
+    const message = `👋 Hello ${store.name}! I'd like to order from your SellNest storefront:\n\n📦 *Product:* ${product.name}${variantLabel}\n🔢 *Quantity:* ${quantity}\n💰 *Price:* ${formatINR(activePrice * quantity)} (₹${activePrice} each)\n\n👤 *My Details:*\n• Name: ${customerName.trim()}\n• WhatsApp: ${customerPhone.trim()}\n• Delivery Area: ${customerAddress.trim() || "Pickup / To confirm"}${
       customerNotes ? `\n• Notes: ${customerNotes}` : ""
     }\n\nPlease confirm availability. Thank you!`;
 
     const waUrl = getWhatsAppUrl(store.whatsapp_number, message);
-
+    window.open(waUrl, "_blank", "noopener,noreferrer");
     setOrderSent(true);
-    setTimeout(() => {
-      window.open(waUrl, "_blank");
-      setIsOrderModalOpen(false);
-      setOrderSent(false);
-    }, 1000);
+    setIsOrderModalOpen(false);
+    setOrderSent(false);
   };
 
   const handleShare = () => {
@@ -226,7 +263,8 @@ export default function ProductDetailPage() {
     } else {
       copyToClipboard(window.location.href);
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedLink(false), 2000);
     }
   };
 
@@ -640,11 +678,14 @@ export default function ProductDetailPage() {
               <form onSubmit={handleDirectWhatsApp} className="space-y-3 text-xs">
                 <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-100 flex items-center justify-between">
                   <div>
-                    <p className="font-semibold text-zinc-900">{product.name}</p>
-                    <p className="text-zinc-500 text-[11px]">Qty: {quantity} × {formatINR(product.price)}</p>
+                    <p className="font-semibold text-zinc-900">
+                      {product.name}
+                      {selectedVariant ? ` (${selectedVariant})` : ""}
+                    </p>
+                    <p className="text-zinc-500 text-[11px]">Qty: {quantity} × {formatINR(activePrice)}</p>
                   </div>
                   <span className="font-bold text-sm text-zinc-950">
-                    {formatINR(product.price * quantity)}
+                    {formatINR(activePrice * quantity)}
                   </span>
                 </div>
 

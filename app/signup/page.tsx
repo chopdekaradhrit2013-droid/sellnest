@@ -29,6 +29,8 @@ function SignUpContent() {
   const [username, setUsername] = useState("");
   const [category, setCategory] = useState("bakery");
   const [customCategory, setCustomCategory] = useState("");
+  const [whatsappNumber, setWhatsappNumber] = useState("");
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -45,17 +47,30 @@ function SignUpContent() {
   const [usernameAvailable, setUsernameAvailable] = useState<boolean | null>(null);
   const [usernameError, setUsernameError] = useState<string | null>(null);
 
-  // Pre-fill query parameters if navigated from landing page
+  // Pre-fill query parameters if navigated from landing page or modals
   useEffect(() => {
     const handleParam = searchParams.get("handle");
     const nameParam = searchParams.get("name");
     const categoryParam = searchParams.get("category");
+    const whatsappParam = searchParams.get("whatsapp");
+    const emailParam = searchParams.get("email");
+    const planParam = searchParams.get("plan");
+
     if (handleParam) {
-      const clean = handleParam.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      const clean = handleParam.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 30);
       setUsername(clean);
     }
     if (nameParam) {
       setFullName(nameParam);
+    }
+    if (whatsappParam) {
+      setWhatsappNumber(whatsappParam);
+    }
+    if (emailParam) {
+      setEmail(emailParam);
+    }
+    if (planParam && ["free", "starter", "pro"].includes(planParam.toLowerCase())) {
+      setSelectedPlan(planParam.toLowerCase());
     }
     if (categoryParam) {
       const match = BUSINESS_CATEGORIES.find(
@@ -76,18 +91,21 @@ function SignUpContent() {
     if (!clean) {
       setUsernameAvailable(null);
       setUsernameError(null);
+      setUsernameChecking(false);
       return;
     }
 
-    if (clean.length < 3) {
+    if (clean.length < 3 || clean.length > 30) {
       setUsernameAvailable(false);
-      setUsernameError("Username must be at least 3 characters.");
+      setUsernameError("Username must be between 3 and 30 characters.");
+      setUsernameChecking(false);
       return;
     }
 
     if (!/^[a-z0-9_-]+$/.test(clean)) {
       setUsernameAvailable(false);
       setUsernameError("No spaces or special characters (only letters, numbers, -, _).");
+      setUsernameChecking(false);
       return;
     }
 
@@ -102,7 +120,7 @@ function SignUpContent() {
           body: JSON.stringify({ username: clean }),
         });
         const data = await res.json();
-        if (data.available) {
+        if (res.ok && data.available) {
           setUsernameAvailable(true);
           setUsernameError(null);
         } else {
@@ -110,7 +128,8 @@ function SignUpContent() {
           setUsernameError(data.error || "This username is already claimed.");
         }
       } catch {
-        setUsernameAvailable(true);
+        setUsernameAvailable(false);
+        setUsernameError("Unable to verify handle availability right now. Please try again.");
       } finally {
         setUsernameChecking(false);
       }
@@ -128,8 +147,31 @@ function SignUpContent() {
     e.preventDefault();
     setServerError(null);
 
-    if (username.includes(" ")) {
-      setServerError("Username cannot contain spaces.");
+    const cleanFullName = fullName.trim();
+    const cleanUsername = username.trim().toLowerCase();
+
+    if (!cleanFullName) {
+      setServerError("Please enter your full name or brand name.");
+      return;
+    }
+
+    if (username.includes(" ") || !/^[a-z0-9_-]{3,30}$/.test(cleanUsername)) {
+      setServerError("Store handle must be 3-30 characters using only letters, numbers, - or _.");
+      return;
+    }
+
+    if (usernameChecking) {
+      setServerError("Still checking handle availability. Please wait a moment.");
+      return;
+    }
+
+    if (usernameAvailable === false) {
+      setServerError(usernameError || "Please choose an available store handle.");
+      return;
+    }
+
+    if (category === "other" && !customCategory.trim()) {
+      setServerError("Please describe your business category.");
       return;
     }
 
@@ -138,7 +180,7 @@ function SignUpContent() {
       return;
     }
 
-    if (password.length < 8) {
+    if (!isPasswordValid) {
       setServerError("Password must be at least 8 characters long.");
       return;
     }
@@ -154,7 +196,9 @@ function SignUpContent() {
     }
 
     if (!isSupabaseConfigured()) {
-      router.push("/dashboard");
+      setServerError(
+        "Authentication service is not configured. Please configure Supabase environment variables."
+      );
       return;
     }
 
@@ -162,21 +206,25 @@ function SignUpContent() {
 
     try {
       const supabase = createClient();
-      const cleanUsername = username.trim().toLowerCase();
       const cleanEmail = email.trim().toLowerCase();
       const siteUrl = getSiteUrl();
       const resolvedCategory = getResolvedCategory(category, customCategory);
+      const dashboardNext =
+        selectedPlan && selectedPlan !== "free"
+          ? `/dashboard/billing?plan=${encodeURIComponent(selectedPlan)}`
+          : "/dashboard";
 
       // Sign up through Supabase Auth
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
         password: password,
         options: {
-          emailRedirectTo: `${siteUrl}/auth/callback?next=/dashboard`,
+          emailRedirectTo: `${siteUrl}/auth/callback?next=${encodeURIComponent(dashboardNext)}`,
           data: {
-            full_name: fullName.trim(),
+            full_name: cleanFullName,
             username: cleanUsername,
             business_category: resolvedCategory,
+            whatsapp_number: whatsappNumber.trim(),
           },
         },
       });
@@ -187,9 +235,9 @@ function SignUpContent() {
         return;
       }
 
-      // If session is active, go straight to dashboard
+      // If session is active, go straight to dashboard (or billing if paid plan chosen)
       if (data.session) {
-        router.push("/dashboard");
+        router.push(dashboardNext);
         router.refresh();
         return;
       }
@@ -201,18 +249,19 @@ function SignUpContent() {
       });
 
       if (!signInErr && signInData?.session) {
-        router.push("/dashboard");
+        router.push(dashboardNext);
         router.refresh();
         return;
       }
 
-      // Fallback only if Supabase dashboard still has email confirmation turned on
+      // Fallback when email confirmation is required or session wasn't established
       const user = data.user;
       if (user && !user.email_confirmed_at) {
         router.push(`/verify-email?email=${encodeURIComponent(cleanEmail)}&username=${encodeURIComponent(cleanUsername)}`);
       } else {
-        router.push("/dashboard");
-        router.refresh();
+        router.push(
+          `/login?message=${encodeURIComponent("Account created! Please sign in to continue.")}`
+        );
       }
     } catch (err: any) {
       setServerError(err.message || "An unexpected error occurred during sign up.");
@@ -265,6 +314,8 @@ function SignUpContent() {
             <input
               type="text"
               required
+              minLength={3}
+              maxLength={30}
               placeholder="yourname"
               value={username}
               onChange={(e) =>
@@ -331,6 +382,20 @@ function SignUpContent() {
               />
             </div>
           )}
+        </div>
+
+        {/* Optional WhatsApp Number */}
+        <div>
+          <label className="block text-xs font-semibold text-charcoal-700 uppercase tracking-wider mb-1.5">
+            WhatsApp Number <span className="text-charcoal-400 font-normal normal-case">(Optional — for direct orders)</span>
+          </label>
+          <input
+            type="tel"
+            placeholder="e.g. +91 98765 43210"
+            value={whatsappNumber}
+            onChange={(e) => setWhatsappNumber(e.target.value)}
+            className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm font-medium text-charcoal-900 placeholder:text-stone-400 bg-stone-50/50 focus:outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-100 transition-all"
+          />
         </div>
 
         {/* Email Address */}

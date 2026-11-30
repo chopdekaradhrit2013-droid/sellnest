@@ -6,53 +6,86 @@ import { useParams, useSearchParams } from "next/navigation";
 import {
   Store as StoreIcon,
   Loader2,
-  AlertCircle,
   Eye,
   ArrowRight,
-  ExternalLink,
   Lock,
 } from "lucide-react";
 import { Store, Product } from "@/lib/types";
 import { getStoreBySlug, getStoreProducts } from "@/lib/dashboardService";
 import { getWhatsAppUrl } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import StorefrontView from "@/components/storefront/StorefrontView";
 
 function StorefrontContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const slug = (params.slug as string)?.toLowerCase() || "";
-  const isPreviewMode = searchParams.get("preview") === "draft";
+  const requestedDraft = searchParams.get("preview") === "draft";
 
   const [store, setStore] = useState<Store | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [isUnpublished, setIsUnpublished] = useState(false);
+  const [isOwnerPreview, setIsOwnerPreview] = useState(false);
 
   useEffect(() => {
     async function loadStore() {
       setLoading(true);
       try {
+        let canPreviewDraft = false;
+        if (requestedDraft) {
+          if (!isSupabaseConfigured()) {
+            canPreviewDraft = true;
+          } else {
+            try {
+              const supabase = createClient();
+              const {
+                data: { user },
+              } = await supabase.auth.getUser();
+              if (user) {
+                canPreviewDraft = true;
+              }
+            } catch {
+              canPreviewDraft = false;
+            }
+          }
+        }
+
         const { store: fetchedStore, isUnpublished: unpublishedFlag } = await getStoreBySlug(
           slug,
-          isPreviewMode
+          canPreviewDraft
         );
 
         if (!fetchedStore) {
           setStore(null);
           setIsUnpublished(false);
+          setIsOwnerPreview(false);
           setLoading(false);
           return;
         }
 
-        if (unpublishedFlag && !isPreviewMode) {
+        if (canPreviewDraft && isSupabaseConfigured()) {
+          const supabase = createClient();
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+          if (!user || user.id !== fetchedStore.seller_id) {
+            canPreviewDraft = false;
+          }
+        }
+
+        if ((unpublishedFlag || !fetchedStore.is_published) && !canPreviewDraft) {
           setStore(fetchedStore);
           setIsUnpublished(true);
+          setIsOwnerPreview(false);
           setLoading(false);
           return;
         }
 
         setStore(fetchedStore);
         setIsUnpublished(false);
+        setIsOwnerPreview(canPreviewDraft);
 
         const prods = await getStoreProducts(fetchedStore.id);
         setProducts(prods);
@@ -65,8 +98,10 @@ function StorefrontContent() {
 
     if (slug) {
       loadStore();
+    } else {
+      setLoading(false);
     }
-  }, [slug, isPreviewMode]);
+  }, [slug, requestedDraft]);
 
   if (loading) {
     return (
@@ -87,12 +122,12 @@ function StorefrontContent() {
         <h2 className="text-2xl font-bold text-zinc-900 tracking-tight">Store Not Found</h2>
         <p className="text-sm text-zinc-500 max-w-md mt-2 leading-relaxed">
           There is no live storefront registered at{" "}
-          <span className="font-mono font-medium text-zinc-800">sellnest.com/store/{slug}</span>.
+          <span className="font-mono font-medium text-zinc-800">sellnest.store/{slug}</span>.
         </p>
         <div className="mt-6 flex flex-col sm:flex-row items-center gap-3">
           <Link
             href="/signup"
-            className="px-5 py-2.5 text-xs font-semibold text-white bg-purple-600 rounded-xl hover:bg-purple-700 transition-colors shadow-xs"
+            className="px-5 py-2.5 text-xs font-semibold text-white bg-purple-600 rounded-xl hover:bg-purple-700 transition-colors shadow-sm"
           >
             Claim this URL & Build Store
           </Link>
@@ -150,8 +185,8 @@ function StorefrontContent() {
           )}
 
           <div className="pt-4 border-t border-zinc-100 flex items-center justify-between text-[11px] text-zinc-400">
-            <Link href={`/store/${slug}?preview=draft`} className="text-purple-600 hover:underline">
-              Owner Preview (Draft Mode)
+            <Link href="/dashboard/appearance" className="text-purple-600 hover:underline">
+              Store Owner Studio
             </Link>
             <Link href="/" className="hover:text-zinc-600">
               Powered by SellNest
@@ -164,9 +199,9 @@ function StorefrontContent() {
 
   return (
     <>
-      {/* Draft Preview Bar for Sellers */}
-      {isPreviewMode && (
-        <div className="sticky top-0 z-50 bg-amber-500 text-zinc-950 px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-sm">
+      {/* Draft Preview Bar for authenticated Store Owner */}
+      {isOwnerPreview && (
+        <div className="bg-amber-500 text-zinc-950 px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-sm">
           <div className="flex items-center gap-2">
             <Eye className="w-4 h-4 text-zinc-900" />
             <span>Storefront Draft Preview Mode — Changes are not yet visible to the public.</span>

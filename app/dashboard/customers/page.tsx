@@ -8,10 +8,7 @@ import {
   Mail,
   MapPin,
   MessageCircle,
-  ShoppingBag,
-  TrendingUp,
   Loader2,
-  ExternalLink,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
 import { getStoreCustomers } from "@/lib/dashboardService";
@@ -19,14 +16,17 @@ import { Customer } from "@/lib/types";
 import { formatINR, getWhatsAppUrl } from "@/lib/utils";
 
 export default function CustomersPage() {
-  const { store, loading: storeLoading } = useDashboard();
+  const { store, loading: storeLoading, searchQuery: globalSearchQuery } = useDashboard();
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
 
   const loadCustomers = async () => {
-    if (!store?.id) return;
+    if (!store?.id) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await getStoreCustomers(store.id);
@@ -41,19 +41,24 @@ export default function CustomersPage() {
   useEffect(() => {
     if (store?.id) {
       loadCustomers();
+    } else if (!storeLoading) {
+      setLoading(false);
     }
-  }, [store?.id]);
+  }, [store?.id, storeLoading]);
+
+  const effectiveQuery = (searchQuery || globalSearchQuery).trim().toLowerCase();
 
   const filteredCustomers = useMemo(() => {
+    if (!effectiveQuery) return customers;
     return customers.filter((c) => {
       return (
-        c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (c.phone && c.phone.includes(searchQuery)) ||
-        (c.email && c.email.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (c.address && c.address.toLowerCase().includes(searchQuery.toLowerCase()))
+        c.name?.toLowerCase().includes(effectiveQuery) ||
+        (c.phone && c.phone.toLowerCase().includes(effectiveQuery)) ||
+        (c.email && c.email.toLowerCase().includes(effectiveQuery)) ||
+        (c.address && c.address.toLowerCase().includes(effectiveQuery))
       );
     });
-  }, [customers, searchQuery]);
+  }, [customers, effectiveQuery]);
 
   const totalSpentAll = customers.reduce((sum, c) => sum + Number(c.total_spent), 0);
   const repeatCount = customers.filter((c) => c.total_orders > 1).length;
@@ -64,6 +69,15 @@ export default function CustomersPage() {
       <div className="py-20 flex flex-col items-center justify-center">
         <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-3" />
         <p className="text-xs font-semibold text-charcoal-500">Loading customer directory...</p>
+      </div>
+    );
+  }
+
+  if (!store) {
+    return (
+      <div className="py-20 text-center space-y-2">
+        <p className="text-sm font-bold text-charcoal-900">Store not found.</p>
+        <p className="text-xs text-charcoal-500">Please sign in or configure your store first.</p>
       </div>
     );
   }
@@ -119,7 +133,7 @@ export default function CustomersPage() {
           placeholder="Search by customer name, phone, address..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full bg-white pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs text-charcoal-900 placeholder:text-stone-400 focus:outline-none focus:border-purple-600 shadow-xs"
+          className="w-full bg-white pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs text-charcoal-900 placeholder:text-stone-400 focus:outline-none focus:border-purple-600 shadow-sm"
         />
       </div>
 
@@ -129,10 +143,21 @@ export default function CustomersPage() {
           <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 mx-auto flex items-center justify-center mb-3">
             <Users className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold text-charcoal-900 mb-1">No customers yet</h3>
-          <p className="text-xs text-charcoal-500 max-w-sm mx-auto leading-relaxed">
-            As soon as shoppers place an order on your storefront or test orders are logged, customer profiles will automatically build here.
-          </p>
+          {customers.length > 0 ? (
+            <>
+              <h3 className="text-base font-bold text-charcoal-900 mb-1">No matching customers</h3>
+              <p className="text-xs text-charcoal-500 max-w-sm mx-auto leading-relaxed">
+                No customers match your current search filter. Try clearing the search box.
+              </p>
+            </>
+          ) : (
+            <>
+              <h3 className="text-base font-bold text-charcoal-900 mb-1">No customers yet</h3>
+              <p className="text-xs text-charcoal-500 max-w-sm mx-auto leading-relaxed">
+                As soon as shoppers place an order on your storefront or test orders are logged, customer profiles will automatically build here.
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <div className="bg-white rounded-3xl border border-stone-200/90 shadow-card overflow-hidden">
@@ -156,12 +181,12 @@ export default function CustomersPage() {
                       <td className="py-4 pl-6">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                            {cust.name.charAt(0).toUpperCase()}
+                            {cust.name?.charAt(0)?.toUpperCase() || "C"}
                           </div>
                           <div>
                             <div className="font-bold text-charcoal-900 text-sm">{cust.name}</div>
                             {cust.total_orders > 1 && (
-                              <span className="text-[10px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded">
+                              <span className="text-[10px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded">
                                 Repeat Buyer
                               </span>
                             )}

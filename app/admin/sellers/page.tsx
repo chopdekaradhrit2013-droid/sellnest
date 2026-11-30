@@ -396,12 +396,12 @@ export default function AdminSellersPage() {
 
       {/* SELLER DETAILS MODAL */}
       {detailSeller && (
-        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-charcoal-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-5 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-stone-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-600 to-indigo-600 text-white font-bold text-sm flex items-center justify-center">
-                  {detailSeller.full_name.charAt(0).toUpperCase()}
+                  {(detailSeller.full_name || "S").charAt(0).toUpperCase()}
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-charcoal-950">

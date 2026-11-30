@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -11,20 +11,13 @@ import {
   Calendar,
   Phone,
   ArrowRight,
-  Store as StoreIcon,
   Loader2,
-  ShieldCheck,
-  ExternalLink,
   Copy,
   Check,
   Gift,
-  Clock,
-  Heart,
-  Tag,
 } from "lucide-react";
 import { Order, Store } from "@/lib/types";
 import { formatINR, getWhatsAppUrl, copyToClipboard } from "@/lib/utils";
-import { getOrderById, getStoreBySlug } from "@/lib/dashboardService";
 import { getThemeConfig, getFontFamilyClass } from "@/lib/themes";
 
 export default function OrderConfirmationPage() {
@@ -36,18 +29,36 @@ export default function OrderConfirmationPage() {
   const [store, setStore] = useState<Store | null>(null);
   const [loading, setLoading] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     async function loadConfirmation() {
       setLoading(true);
       try {
-        const { store: sData } = await getStoreBySlug(slug, true);
-        setStore(sData);
-
-        const ord = await getOrderById(orderId);
-        setOrder(ord);
+        const res = await fetch(
+          `/api/orders/confirmation?order=${encodeURIComponent(orderId)}&slug=${encodeURIComponent(slug)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.store && data.order) {
+            setStore(data.store);
+            setOrder(data.order);
+            setLoading(false);
+            return;
+          }
+        }
+        setStore(null);
+        setOrder(null);
       } catch (e) {
         console.error("Error loading order confirmation:", e);
+        setStore(null);
+        setOrder(null);
       } finally {
         setLoading(false);
       }
@@ -55,6 +66,8 @@ export default function OrderConfirmationPage() {
 
     if (slug && orderId) {
       loadConfirmation();
+    } else {
+      setLoading(false);
     }
   }, [slug, orderId]);
 
@@ -63,7 +76,8 @@ export default function OrderConfirmationPage() {
   const handleCopyCode = () => {
     copyToClipboard(orderCode);
     setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedCode(false), 2000);
   };
 
   if (loading) {
@@ -139,7 +153,7 @@ I have placed an order on your SellNest storefront.
 📋 *Items Ordered:*
 ${itemsText}
 
-💰 *Subtotal:* ₹${order.subtotal_amount || order.total_amount}${waDiscount}
+💰 *Subtotal:* ₹${order.subtotal_amount ?? order.total_amount}${waDiscount}
 🚚 *Delivery:* ₹${order.delivery_fee || 0}
 💵 *Total Amount:* ₹${order.total_amount}${order.notes ? `\n📝 *Notes:* ${order.notes}` : ""}
 
@@ -213,7 +227,17 @@ Please confirm my order and share payment instructions. Thank you!`;
         <div className="bg-white p-6 sm:p-7 rounded-3xl border border-zinc-200/90 shadow-sm space-y-5">
           <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
             <h2 className="text-base font-bold text-zinc-900">Order Summary</h2>
-            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                order.status === "completed"
+                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                  : order.status === "cancelled"
+                  ? "bg-rose-50 text-rose-800 border-rose-200"
+                  : order.status === "confirmed" || order.status === "processing"
+                  ? "bg-purple-50 text-purple-800 border-purple-200"
+                  : "bg-amber-50 text-amber-800 border-amber-200"
+              }`}
+            >
               Status: {order.status.toUpperCase()}
             </span>
           </div>
@@ -240,14 +264,14 @@ Please confirm my order and share payment instructions. Thank you!`;
             <div className="flex items-center justify-between">
               <span>Subtotal</span>
               <span className="font-medium text-zinc-900">
-                {formatINR(order.subtotal_amount || order.total_amount)}
+                {formatINR(order.subtotal_amount ?? order.total_amount)}
               </span>
             </div>
 
-            {order.discount_amount && order.discount_amount > 0 && (
+            {Boolean(order.discount_amount && order.discount_amount > 0) && (
               <div className="flex items-center justify-between text-emerald-700 font-semibold">
                 <span>Coupon Discount ({order.promo_code || "COUPON"})</span>
-                <span>-{formatINR(order.discount_amount)}</span>
+                <span>-{formatINR(order.discount_amount!)}</span>
               </div>
             )}
 

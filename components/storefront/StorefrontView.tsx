@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ShoppingBag,
   MessageCircle,
   Search,
   Sparkles,
-  MapPin,
   Clock,
   Phone,
   Mail,
@@ -18,19 +18,14 @@ import {
   Minus,
   X,
   Check,
-  CheckCircle2,
-  ExternalLink,
   ArrowRight,
-  Filter,
-  Eye,
   Store as StoreIcon,
   Trash2,
   Package,
   Truck,
-  ArrowUpDown,
 } from "lucide-react";
 import { Store, Product } from "@/lib/types";
-import { formatINR, getWhatsAppUrl } from "@/lib/utils";
+import { formatINR, getWhatsAppUrl, sanitizeExternalUrl } from "@/lib/utils";
 import { getThemeConfig, getFontFamilyClass } from "@/lib/themes";
 import Dynamic21stRenderer from "./Dynamic21stRenderer";
 
@@ -49,6 +44,7 @@ export default function StorefrontView({
   viewport = "desktop",
   onProductClick,
 }: StorefrontViewProps) {
+  const router = useRouter();
   const themeKey = store.theme || "modern";
   const theme = getThemeConfig(themeKey);
   const fontClass = getFontFamilyClass(store.font_family || theme.fontDefault);
@@ -68,6 +64,13 @@ export default function StorefrontView({
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartLoaded, setCartLoaded] = useState(false);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
+  const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
+    };
+  }, []);
 
   // Load store-scoped cart from localStorage on mount
   useEffect(() => {
@@ -75,7 +78,10 @@ export default function StorefrontView({
     try {
       const saved = localStorage.getItem(storageCartKey);
       if (saved) {
-        setCart(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          setCart(parsed);
+        }
       }
     } catch (e) {
       console.warn("Could not load cart:", e);
@@ -135,17 +141,28 @@ export default function StorefrontView({
     return products.filter((p) => p.is_active !== false).slice(0, 3);
   }, [products]);
 
+  // Active, non-sold-out cart entries
+  const validCartEntries = useMemo(() => {
+    return Object.entries(cart)
+      .map(([pId, qty]) => {
+        const numericQty = Number(qty) || 0;
+        if (numericQty <= 0) return null;
+        const prod = products.find(
+          (p) => p.id === pId && p.is_active !== false && !p.is_sold_out
+        );
+        return prod ? { product: prod, qty: numericQty } : null;
+      })
+      .filter(Boolean) as Array<{ product: Product; qty: number }>;
+  }, [cart, products]);
+
   // Cart Computations
   const cartItemCount = useMemo(() => {
-    return Object.values(cart).reduce((sum, qty) => sum + qty, 0);
-  }, [cart]);
+    return validCartEntries.reduce((sum, entry) => sum + entry.qty, 0);
+  }, [validCartEntries]);
 
   const subtotal = useMemo(() => {
-    return Object.entries(cart).reduce((sum, [pId, qty]) => {
-      const prod = products.find((p) => p.id === pId);
-      return sum + (prod ? prod.price * qty : 0);
-    }, 0);
-  }, [cart, products]);
+    return validCartEntries.reduce((sum, entry) => sum + entry.product.price * entry.qty, 0);
+  }, [validCartEntries]);
 
   // Delivery fee: Free for orders >= 1000 INR, else 60 INR
   const deliveryFee = useMemo(() => {
@@ -157,19 +174,31 @@ export default function StorefrontView({
 
   const addToCart = (productId: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    setCart((prev) => ({
-      ...prev,
-      [productId]: (prev[productId] || 0) + 1,
-    }));
+    const prod = products.find((p) => p.id === productId);
+    if (!prod || prod.is_active === false || prod.is_sold_out) return;
+    setCart((prev) => {
+      const current = Number(prev[productId]) || 0;
+      const maxStock = prod.stock_quantity > 0 ? prod.stock_quantity : Infinity;
+      const next = Math.min(maxStock, current + 1);
+      return {
+        ...prev,
+        [productId]: next,
+      };
+    });
     setJustAddedId(productId);
-    setTimeout(() => setJustAddedId(null), 1500);
+    if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = setTimeout(() => setJustAddedId(null), 1500);
   };
 
   const updateQuantity = (productId: string, delta: number, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    const prod = products.find((p) => p.id === productId);
     setCart((prev) => {
-      const current = prev[productId] || 0;
-      const next = current + delta;
+      const current = Number(prev[productId]) || 0;
+      let next = current + delta;
+      if (prod && prod.stock_quantity > 0 && next > prod.stock_quantity) {
+        next = prod.stock_quantity;
+      }
       if (next <= 0) {
         const copy = { ...prev };
         delete copy[productId];
@@ -188,11 +217,29 @@ export default function StorefrontView({
     });
   };
 
+  const handleCardSelect = (prod: Product) => {
+    if (onProductClick) {
+      onProductClick(prod);
+    } else if (!isPreview && store.slug) {
+      router.push(`/store/${store.slug}/product/${prod.id}`);
+    }
+  };
+
   const s = theme.styles;
+  const igUrl = sanitizeExternalUrl(store.social_links?.instagram);
+  const fbUrl = sanitizeExternalUrl(store.social_links?.facebook);
+  const webUrl = sanitizeExternalUrl(store.social_links?.website);
+  const viewportWrapperClass = isPreview
+    ? viewport === "mobile"
+      ? "max-w-[390px] mx-auto border-x border-zinc-200 shadow-lg"
+      : viewport === "tablet"
+      ? "max-w-3xl mx-auto border-x border-zinc-200 shadow-md"
+      : ""
+    : "";
 
   return (
     <div
-      className={`min-h-screen text-zinc-900 ${s.bodyBg} ${fontClass} transition-colors duration-300 relative`}
+      className={`min-h-screen text-zinc-900 ${s.bodyBg} ${fontClass} ${viewportWrapperClass} transition-colors duration-300 relative`}
       style={
         {
           "--theme-primary": primaryColor,
@@ -420,7 +467,7 @@ export default function StorefrontView({
             {featuredProducts.map((prod) => (
               <div
                 key={prod.id}
-                onClick={() => onProductClick?.(prod)}
+                onClick={() => handleCardSelect(prod)}
                 className={`relative overflow-hidden cursor-pointer ${s.cardBg} ${s.cardBorder} ${s.cardRadius} ${s.productCardStyle}`}
               >
                 {/* Product Image */}
@@ -626,7 +673,7 @@ export default function StorefrontView({
             {filteredProducts.map((prod) => (
               <div
                 key={prod.id}
-                onClick={() => onProductClick?.(prod)}
+                onClick={() => handleCardSelect(prod)}
                 className={`flex flex-col justify-between overflow-hidden cursor-pointer ${s.cardBg} ${s.cardBorder} ${s.cardRadius} ${s.productCardStyle}`}
               >
                 <div>
@@ -787,34 +834,34 @@ export default function StorefrontView({
             </div>
 
             {/* Social links */}
-            {store.social_links && (
+            {(igUrl || fbUrl || webUrl) && (
               <div className="flex items-center gap-3 mt-4">
-                {store.social_links.instagram && (
+                {igUrl && (
                   <a
-                    href={store.social_links.instagram}
+                    href={igUrl}
                     target="_blank"
-                    rel="noreferrer"
-                    className="p-2 rounded-full bg-white border border-zinc-200 text-zinc-700 hover:text-pink-600 transition-colors shadow-xs"
+                    rel="noopener noreferrer"
+                    className="p-2 rounded-full bg-white border border-zinc-200 text-zinc-700 hover:text-pink-600 transition-colors shadow-sm"
                   >
                     <Instagram className="w-4 h-4" />
                   </a>
                 )}
-                {store.social_links.facebook && (
+                {fbUrl && (
                   <a
-                    href={store.social_links.facebook}
+                    href={fbUrl}
                     target="_blank"
-                    rel="noreferrer"
-                    className="p-2 rounded-full bg-white border border-zinc-200 text-zinc-700 hover:text-blue-600 transition-colors shadow-xs"
+                    rel="noopener noreferrer"
+                    className="p-2 rounded-full bg-white border border-zinc-200 text-zinc-700 hover:text-blue-600 transition-colors shadow-sm"
                   >
                     <Facebook className="w-4 h-4" />
                   </a>
                 )}
-                {store.social_links.website && (
+                {webUrl && (
                   <a
-                    href={store.social_links.website}
+                    href={webUrl}
                     target="_blank"
-                    rel="noreferrer"
-                    className="p-2 rounded-full bg-white border border-zinc-200 text-zinc-700 hover:text-purple-600 transition-colors shadow-xs"
+                    rel="noopener noreferrer"
+                    className="p-2 rounded-full bg-white border border-zinc-200 text-zinc-700 hover:text-purple-600 transition-colors shadow-sm"
                   >
                     <Globe className="w-4 h-4" />
                   </a>
@@ -909,19 +956,16 @@ export default function StorefrontView({
 
               {/* Items List */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-                {cartItemCount === 0 ? (
+                {validCartEntries.length === 0 ? (
                   <div className="text-center py-16 space-y-2">
                     <ShoppingBag className="w-12 h-12 text-zinc-300 mx-auto" />
                     <p className="text-sm font-semibold text-zinc-800">Your bag is empty</p>
                     <p className="text-xs text-zinc-500">Explore products from {store.name} and add them here.</p>
                   </div>
                 ) : (
-                  Object.entries(cart).map(([pId, qty]) => {
-                    const prod = products.find((p) => p.id === pId);
-                    if (!prod) return null;
-                    return (
+                  validCartEntries.map(({ product: prod, qty }) => (
                       <div
-                        key={pId}
+                        key={prod.id}
                         className="flex items-center gap-3 p-3 rounded-xl bg-zinc-50 border border-zinc-100"
                       >
                         {prod.image_url ? (
@@ -951,7 +995,7 @@ export default function StorefrontView({
                         <div className="flex items-center gap-2">
                           <div className="flex items-center bg-white rounded-lg p-0.5 border border-zinc-200">
                             <button
-                              onClick={() => updateQuantity(pId, -1)}
+                              onClick={() => updateQuantity(prod.id, -1)}
                               className="p-1 hover:bg-zinc-100 rounded text-zinc-600"
                               title="Decrease"
                             >
@@ -959,7 +1003,7 @@ export default function StorefrontView({
                             </button>
                             <span className="px-2 text-xs font-bold text-zinc-900">{qty}</span>
                             <button
-                              onClick={() => updateQuantity(pId, 1)}
+                              onClick={() => updateQuantity(prod.id, 1)}
                               className="p-1 hover:bg-zinc-100 rounded text-zinc-600"
                               title="Increase"
                             >
@@ -968,7 +1012,7 @@ export default function StorefrontView({
                           </div>
 
                           <button
-                            onClick={() => removeFromCart(pId)}
+                            onClick={() => removeFromCart(prod.id)}
                             className="p-1.5 text-zinc-400 hover:text-rose-600 transition-colors"
                             title="Remove"
                           >
@@ -976,8 +1020,7 @@ export default function StorefrontView({
                           </button>
                         </div>
                       </div>
-                    );
-                  })
+                  ))
                 )}
               </div>
 

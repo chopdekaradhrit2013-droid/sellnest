@@ -1,44 +1,52 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ShoppingBag,
   ShieldCheck,
-  Truck,
   Check,
   AlertCircle,
   Plus,
   Minus,
-  Trash2,
-  Lock,
   Loader2,
-  Sparkles,
   Store as StoreIcon,
   Calendar,
   Clock,
   Gift,
   Tag,
-  Percent,
   Heart,
   CheckCircle2,
+  Lock,
+  Truck,
 } from "lucide-react";
 import { Store, Product } from "@/lib/types";
 import { formatINR } from "@/lib/utils";
+import { validateAndComputePromo } from "@/lib/promos";
 import { getStoreBySlug, getStoreProducts } from "@/lib/dashboardService";
 import { getThemeConfig, getFontFamilyClass } from "@/lib/themes";
+
+function toLocalDateStr(d: Date): string {
+  const yr = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const dy = String(d.getDate()).padStart(2, "0");
+  return `${yr}-${mo}-${dy}`;
+}
 
 export default function CheckoutPage() {
   const params = useParams();
   const router = useRouter();
   const slug = (params.slug as string)?.toLowerCase() || "";
   const storageCartKey = `sellnest_cart_${slug}`;
+  const storageVariantKey = `sellnest_cart_variants_${slug}`;
 
   const [store, setStore] = useState<Store | null>(null);
+  const [isUnpublishedStore, setIsUnpublishedStore] = useState(false);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<{ [productId: string]: number }>({});
+  const [cartVariants, setCartVariants] = useState<{ [productId: string]: string }>({});
   const [loading, setLoading] = useState(true);
 
   // Form Fields
@@ -51,11 +59,11 @@ export default function CheckoutPage() {
   const [pincode, setPincode] = useState("");
   const [notes, setNotes] = useState("");
 
-  // Delivery Schedule & Customization (Bakers & Artisanal Makers)
+  // Delivery Schedule & Customization (using local date, not UTC)
   const getRelativeDate = (offsetDays: number) => {
     const d = new Date();
     d.setDate(d.getDate() + offsetDays);
-    return d.toISOString().split("T")[0];
+    return toLocalDateStr(d);
   };
 
   const [deliveryDate, setDeliveryDate] = useState(() => getRelativeDate(1));
@@ -63,40 +71,53 @@ export default function CheckoutPage() {
   const [customMessage, setCustomMessage] = useState("");
   const [dietaryPreference, setDietaryPreference] = useState("Standard");
 
-  // Promo Code State
+  // Promo Code State (code + dynamic discount computed from live subtotal)
   const [promoInput, setPromoInput] = useState("");
-  const [appliedPromo, setAppliedPromo] = useState<{
-    code: string;
-    discount: number;
-    description: string;
-  } | null>(null);
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
   const [promoMsg, setPromoMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Submitting & Error states
   const [submitting, setSubmitting] = useState(false);
   const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
   const [apiError, setApiError] = useState<string | null>(null);
+  const idempotencyKeyRef = useRef<string>("");
 
   // 1. Load store and cart from localStorage
   useEffect(() => {
     async function loadData() {
       setLoading(true);
       try {
-        const { store: storeData } = await getStoreBySlug(slug, false);
+        const { store: storeData, isUnpublished } = await getStoreBySlug(slug, false);
         if (!storeData) {
           setLoading(false);
           return;
         }
+        if (isUnpublished || !storeData.is_published) {
+          setStore(storeData);
+          setIsUnpublishedStore(true);
+          setLoading(false);
+          return;
+        }
         setStore(storeData);
+        setIsUnpublishedStore(false);
 
         const prods = await getStoreProducts(storeData.id);
         setAllProducts(prods);
 
-        // Load cart
         if (typeof window !== "undefined") {
           const savedCart = localStorage.getItem(storageCartKey);
           if (savedCart) {
-            setCart(JSON.parse(savedCart));
+            const parsed = JSON.parse(savedCart);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              setCart(parsed);
+            }
+          }
+          const savedVariants = localStorage.getItem(storageVariantKey);
+          if (savedVariants) {
+            const parsedV = JSON.parse(savedVariants);
+            if (parsedV && typeof parsedV === "object" && !Array.isArray(parsedV)) {
+              setCartVariants(parsedV);
+            }
           }
         }
       } catch (e) {
@@ -108,14 +129,20 @@ export default function CheckoutPage() {
 
     if (slug) {
       loadData();
+    } else {
+      setLoading(false);
     }
-  }, [slug, storageCartKey]);
+  }, [slug, storageCartKey, storageVariantKey]);
 
-  // Sync cart modifications to localStorage
+  // Sync cart modifications to localStorage with stock cap enforcement
   const updateQuantity = (productId: string, delta: number) => {
+    const product = allProducts.find((p) => p.id === productId);
     setCart((prev) => {
       const current = prev[productId] || 0;
-      const next = current + delta;
+      let next = current + delta;
+      if (product && product.stock_quantity > 0 && next > product.stock_quantity) {
+        next = product.stock_quantity;
+      }
       const updated = { ...prev };
       if (next <= 0) {
         delete updated[productId];
@@ -127,33 +154,63 @@ export default function CheckoutPage() {
     });
   };
 
-  const removeFromCart = (productId: string) => {
-    setCart((prev) => {
-      const updated = { ...prev };
-      delete updated[productId];
-      localStorage.setItem(storageCartKey, JSON.stringify(updated));
-      return updated;
-    });
-  };
-
-  // Cart item objects
+  // Active, non-sold-out cart item objects with resolved variant prices
   const cartItems = useMemo(() => {
     return Object.entries(cart)
       .map(([pId, qty]) => {
-        const product = allProducts.find((p) => p.id === pId);
-        return product ? { product, quantity: qty } : null;
+        const numericQty = Number(qty) || 0;
+        if (numericQty <= 0) return null;
+        const product = allProducts.find(
+          (p) => p.id === pId && p.is_active !== false && !p.is_sold_out
+        );
+        if (!product) return null;
+        const selectedVariant = cartVariants[pId];
+        let unitPrice = product.price;
+        if (selectedVariant && product.variants && product.variants.length > 0) {
+          const match = product.variants.find((v) => v.name === selectedVariant);
+          if (match && match.in_stock !== false) {
+            unitPrice = match.price;
+          }
+        }
+        return { product, quantity: numericQty, unitPrice, selectedVariant };
       })
-      .filter(Boolean) as Array<{ product: Product; quantity: number }>;
-  }, [cart, allProducts]);
+      .filter(Boolean) as Array<{
+        product: Product;
+        quantity: number;
+        unitPrice: number;
+        selectedVariant?: string;
+      }>;
+  }, [cart, cartVariants, allProducts]);
 
   const subtotal = useMemo(() => {
-    return cartItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+    return cartItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   }, [cartItems]);
 
   const deliveryFee = useMemo(() => {
     if (cartItems.length === 0) return 0;
     return subtotal >= 1000 ? 0 : 60;
   }, [cartItems, subtotal]);
+
+  const appliedPromo = useMemo(() => {
+    if (!appliedPromoCode) return null;
+    const result = validateAndComputePromo(appliedPromoCode, subtotal);
+    if (!result.valid || !result.code) return null;
+    return {
+      code: result.code,
+      discount: result.discount,
+      description: result.description || "Discount applied",
+    };
+  }, [appliedPromoCode, subtotal]);
+
+  useEffect(() => {
+    if (appliedPromoCode && !appliedPromo) {
+      setAppliedPromoCode(null);
+      setPromoMsg({
+        type: "error",
+        text: `${appliedPromoCode} was removed because the cart subtotal no longer meets its minimum requirement.`,
+      });
+    }
+  }, [appliedPromoCode, appliedPromo]);
 
   const discountAmount = appliedPromo ? appliedPromo.discount : 0;
   const finalTotal = Math.max(0, subtotal + deliveryFee - discountAmount);
@@ -163,40 +220,21 @@ export default function CheckoutPage() {
     const code = promoInput.trim().toUpperCase();
     if (!code) return;
 
-    if (code === "WELCOME10") {
-      const disc = Math.round(subtotal * 0.1);
-      setAppliedPromo({
-        code: "WELCOME10",
-        discount: Math.min(disc, 150),
-        description: "10% Welcome Discount applied",
-      });
-      setPromoMsg({ type: "success", text: "Coupon WELCOME10 applied successfully! Saved " + formatINR(Math.min(disc, 150)) });
-    } else if (code === "FESTIVE50") {
-      if (subtotal < 350) {
-        setPromoMsg({ type: "error", text: "FESTIVE50 requires a minimum order of ₹350." });
-        return;
-      }
-      setAppliedPromo({
-        code: "FESTIVE50",
-        discount: 50,
-        description: "Flat ₹50 Festive discount",
-      });
-      setPromoMsg({ type: "success", text: "Flat ₹50 discount applied!" });
-    } else if (code === "FIRSTORDER") {
-      const disc = Math.round(subtotal * 0.15);
-      setAppliedPromo({
-        code: "FIRSTORDER",
-        discount: Math.min(disc, 200),
-        description: "15% First Order discount",
-      });
-      setPromoMsg({ type: "success", text: "15% First Order discount applied! Saved " + formatINR(Math.min(disc, 200)) });
-    } else {
-      setPromoMsg({ type: "error", text: "Invalid promo code. Try WELCOME10 or FESTIVE50." });
+    const result = validateAndComputePromo(code, subtotal);
+    if (!result.valid || !result.code) {
+      setPromoMsg({ type: "error", text: result.error || "Invalid promo code." });
+      return;
     }
+
+    setAppliedPromoCode(result.code);
+    setPromoMsg({
+      type: "success",
+      text: `Coupon ${result.code} applied! Saved ${formatINR(result.discount)}`,
+    });
   };
 
   const handleRemovePromo = () => {
-    setAppliedPromo(null);
+    setAppliedPromoCode(null);
     setPromoInput("");
     setPromoMsg(null);
   };
@@ -235,6 +273,11 @@ export default function CheckoutPage() {
       errors.pincode = "Please enter a valid 6-digit PIN code.";
     }
 
+    const todayStr = getRelativeDate(0);
+    if (deliveryDate && deliveryDate < todayStr) {
+      errors.deliveryDate = "Delivery date cannot be in the past.";
+    }
+
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -256,7 +299,10 @@ export default function CheckoutPage() {
     setSubmitting(true);
 
     try {
-      const idempotencyKey = `ord_sub_${slug}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current = `ord_sub_${slug}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      }
+      const idempotencyKey = idempotencyKeyRef.current;
 
       const response = await fetch("/api/orders/place", {
         method: "POST",
@@ -276,13 +322,13 @@ export default function CheckoutPage() {
             delivery_slot: deliverySlot,
             custom_message: customMessage.trim() || undefined,
             dietary_preference: dietaryPreference,
-            discount_amount: discountAmount,
             promo_code: appliedPromo?.code || undefined,
             notes: notes.trim() || undefined,
           },
           items: cartItems.map((it) => ({
             productId: it.product.id,
             quantity: it.quantity,
+            variantName: it.selectedVariant,
           })),
         }),
       });
@@ -290,6 +336,7 @@ export default function CheckoutPage() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
+        idempotencyKeyRef.current = "";
         setApiError(result.error || "Failed to place order. Please check your items and try again.");
         setSubmitting(false);
         return;
@@ -297,13 +344,15 @@ export default function CheckoutPage() {
 
       // Clear this store's cart in localStorage
       localStorage.removeItem(storageCartKey);
+      localStorage.removeItem(storageVariantKey);
       setCart({});
+      setCartVariants({});
 
-      // Redirect to Confirmation Page
       const orderIdentifier = result.order.order_code || result.order.id;
       router.push(`/store/${slug}/order-confirmation/${orderIdentifier}`);
     } catch (err: any) {
       console.error("Order submission failure:", err);
+      idempotencyKeyRef.current = "";
       setApiError("A network error occurred. Please try again.");
       setSubmitting(false);
     }
@@ -318,10 +367,17 @@ export default function CheckoutPage() {
     );
   }
 
-  if (!store) {
+  if (!store || isUnpublishedStore) {
     return (
       <div className="min-h-screen bg-[#FBFBFA] flex flex-col items-center justify-center p-6 text-center">
-        <h2 className="text-xl font-bold text-zinc-900">Store Not Found</h2>
+        <h2 className="text-xl font-bold text-zinc-900">
+          {isUnpublishedStore ? "Storefront Currently Offline" : "Store Not Found"}
+        </h2>
+        <p className="text-xs text-zinc-500 mt-1">
+          {isUnpublishedStore
+            ? "This storefront is not accepting orders right now."
+            : "We could not find the store you are looking for."}
+        </p>
         <Link href="/" className="mt-4 text-xs font-semibold text-purple-600 hover:underline">
           Return to SellNest &rarr;
         </Link>
@@ -497,8 +553,13 @@ export default function CheckoutPage() {
                         required
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 ${
+                          formErrors.city ? "border-red-400 bg-red-50/20" : "border-zinc-300"
+                        }`}
                       />
+                      {formErrors.city && (
+                        <p className="text-[11px] text-red-500 mt-1">{formErrors.city}</p>
+                      )}
                     </div>
 
                     <div>
@@ -508,8 +569,13 @@ export default function CheckoutPage() {
                         required
                         value={stateName}
                         onChange={(e) => setStateName(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-300 text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 ${
+                          formErrors.stateName ? "border-red-400 bg-red-50/20" : "border-zinc-300"
+                        }`}
                       />
+                      {formErrors.stateName && (
+                        <p className="text-[11px] text-red-500 mt-1">{formErrors.stateName}</p>
+                      )}
                     </div>
 
                     <div>
@@ -590,7 +656,7 @@ export default function CheckoutPage() {
                           >
                             <span className="block font-bold text-xs">{item.label}</span>
                             <span className={`text-[10px] block ${isSelected ? "text-purple-100" : "text-zinc-400"}`}>
-                              {new Date(item.date).toLocaleDateString("en-IN", {
+                              {new Date(item.date + "T00:00:00").toLocaleDateString("en-IN", {
                                 month: "short",
                                 day: "numeric",
                               })}
@@ -723,7 +789,7 @@ export default function CheckoutPage() {
 
                 {/* Items List */}
                 <div className="divide-y divide-zinc-100 max-h-80 overflow-y-auto pr-1">
-                  {cartItems.map(({ product, quantity: qty }) => (
+                  {cartItems.map(({ product, quantity: qty, unitPrice, selectedVariant }) => (
                     <div key={product.id} className="py-3 flex items-center gap-3">
                       {product.image_url ? (
                         <img
@@ -740,9 +806,10 @@ export default function CheckoutPage() {
                       <div className="flex-1 min-w-0">
                         <h4 className="font-semibold text-xs text-zinc-900 truncate">
                           {product.name}
+                          {selectedVariant ? ` (${selectedVariant})` : ""}
                         </h4>
                         <p className="text-[11px] text-zinc-400">
-                          {formatINR(product.price)} &times; {qty}
+                          {formatINR(unitPrice)} &times; {qty}
                         </p>
                       </div>
 
@@ -766,7 +833,7 @@ export default function CheckoutPage() {
                         </div>
 
                         <span className="font-bold text-xs text-zinc-950 w-16 text-right">
-                          {formatINR(product.price * qty)}
+                          {formatINR(unitPrice * qty)}
                         </span>
                       </div>
                     </div>

@@ -13,8 +13,19 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
-    const targetEmail = body.to || auth.email || "chopdekaradhrit2013@gmail.com";
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+    }
+
+    const rawTo = typeof body?.to === "string" ? body.to.trim() : "";
+    const targetEmail = rawTo || auth.email || "chopdekaradhrit2013@gmail.com";
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      return NextResponse.json({ error: "Please provide a valid recipient email address." }, { status: 400 });
+    }
 
     const emailContent = renderWelcomeSellerEmail({
       sellerName: "Test Administrator",

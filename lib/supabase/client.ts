@@ -9,6 +9,10 @@ export function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
     "placeholder-anon-key";
 
+  if (typeof window === "undefined") {
+    return createBrowserClient(url, anonKey);
+  }
+
   if (!supabaseClient) {
     supabaseClient = createBrowserClient(url, anonKey);
   }

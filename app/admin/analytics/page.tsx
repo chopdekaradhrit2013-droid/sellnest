@@ -343,10 +343,6 @@ export default function AdminAnalyticsPage() {
               {data?.chartData && data.chartData.length > 0 ? (
                 <div className="h-64 flex items-end gap-2 sm:gap-3 overflow-x-auto pb-6 pt-4 px-2">
                   {data.chartData.map((item, idx) => {
-                    const growthHeight = Math.max(
-                      8,
-                      Math.round((Math.max(item.sellers, item.stores) / maxGrowthValue) * 180)
-                    );
                     const revHeight = Math.max(
                       8,
                       Math.round((item.revenue / maxRevenueValue) * 180)

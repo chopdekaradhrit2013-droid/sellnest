@@ -22,6 +22,13 @@ export const RESERVED_SLUGS = new Set([
   "refund",
   "billing",
   "pricing",
+  "track",
+  "checkout",
+  "orders",
+  "order",
+  "cart",
+  "products",
+  "product",
 ]);
 
 export interface SlugValidationResult {
@@ -36,7 +43,8 @@ export function sanitizeSlug(input: string): string {
     .trim()
     .replace(/[^a-z0-9-_]/g, "-")
     .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/_+/g, "_")
+    .replace(/^[-_]+|[-_]+$/g, "");
 }
 
 export function validateSlug(slug: string): SlugValidationResult {

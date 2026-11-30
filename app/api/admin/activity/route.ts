@@ -13,7 +13,8 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get("limit") || "100", 10);
+    const parsedLimit = parseInt(searchParams.get("limit") || "100", 10);
+    const limit = Math.min(500, Math.max(1, Number.isFinite(parsedLimit) ? parsedLimit : 100));
 
     const logs = await getAdminAuditLogs(limit);
     return NextResponse.json({ success: true, logs });

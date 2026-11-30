@@ -1,15 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Menu, X, ArrowRight, Sparkles, Store, ShoppingBag } from "lucide-react";
+import { Menu, X, ArrowRight } from "lucide-react";
 import { Logo } from "./Logo";
 
-interface NavbarProps {
-  onOpenCreateStore: (initialHandle?: string) => void;
-  onOpenLogin: () => void;
-}
-
-export function Navbar({ onOpenCreateStore, onOpenLogin }: NavbarProps) {
+export function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -81,7 +76,7 @@ export function Navbar({ onOpenCreateStore, onOpenLogin }: NavbarProps) {
               </a>
               <a
                 href="/signup"
-                className="group relative inline-flex items-center gap-1.5 bg-charcoal-900 hover:bg-charcoal-950 text-white text-xs lg:text-sm font-semibold px-4 lg:px-5 py-2.5 rounded-full shadow-sm hover:shadow-purple-glow transition-all duration-200 active:scale-98"
+                className="group relative inline-flex items-center gap-1.5 bg-charcoal-900 hover:bg-charcoal-950 text-white text-xs lg:text-sm font-semibold px-4 lg:px-5 py-2.5 rounded-full shadow-sm hover:shadow-purple-glow transition-all duration-200 active:scale-[0.98]"
               >
                 <span>Get Started</span>
                 <span className="w-1.5 h-1.5 rounded-full bg-purple-400 group-hover:scale-125 transition-transform" />

@@ -67,6 +67,7 @@ export interface SubscriptionUpgradeRequest {
   seller_email: string;
   current_plan_id: PlanId;
   target_plan_id: PlanId;
+  billing_cycle?: "monthly" | "yearly";
   amount: number;
   currency: string;
   payment_method: string;
@@ -194,7 +195,7 @@ export function canAddProduct(
   const max = plan.limits.maxProducts;
 
   if (currentProductCount >= max) {
-    const nextPlan = planId === "free" ? "Starter (up to 100 products)" : "Pro (unlimited products)";
+    const nextPlan = plan.id === "free" ? "Starter (up to 100 products)" : "Pro (unlimited products)";
     return {
       allowed: false,
       maxAllowed: max,

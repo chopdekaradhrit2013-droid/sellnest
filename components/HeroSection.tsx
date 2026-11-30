@@ -3,22 +3,14 @@
 import React, { useState } from "react";
 import {
   ArrowRight,
-  Sparkles,
-  Check,
   CheckCircle2,
   MessageCircle,
   Eye,
-  Smartphone,
   Zap,
   ShieldCheck,
-  Heart,
-  QrCode,
   Calendar,
   Clock,
-  ChevronRight,
-  Store,
   Star,
-  ShoppingBag,
 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
 
@@ -132,7 +124,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
         {/* ========================================================= */}
         <div className="max-w-4xl mx-auto text-center">
           {/* Trust Pill / Micro-Announcement */}
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/90 border border-purple-200/80 shadow-xs mb-6 text-xs md:text-sm text-charcoal-700 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/90 border border-purple-200/80 shadow-sm mb-6 text-xs md:text-sm text-charcoal-700 backdrop-blur-sm animate-in fade-in duration-300">
             <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="font-bold text-purple-900">SellNest Studio</span>
             <span className="text-stone-300">•</span>
@@ -181,7 +173,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
             </div>
             <button
               type="submit"
-              className="w-full md:w-auto shrink-0 flex items-center justify-center gap-2 bg-gradient-to-r from-purple-700 via-indigo-600 to-purple-800 hover:from-purple-800 hover:to-indigo-700 text-white font-extrabold text-xs md:text-sm px-6 py-3.5 rounded-xl md:rounded-full shadow-purple-glow hover:shadow-purple-glow-lg transition-all duration-200 cursor-pointer active:scale-98"
+              className="w-full md:w-auto shrink-0 flex items-center justify-center gap-2 bg-gradient-to-r from-purple-700 via-indigo-600 to-purple-800 hover:from-purple-800 hover:to-indigo-700 text-white font-extrabold text-xs md:text-sm px-6 py-3.5 rounded-xl md:rounded-full shadow-purple-glow hover:shadow-purple-glow-lg transition-all duration-200 cursor-pointer active:scale-[0.98]"
             >
               <span>Create your free store</span>
               <ArrowRight className="w-4 h-4" />
@@ -194,7 +186,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
             <span>
               {handleInput ? (
                 <>
-                  <strong className="text-charcoal-800">sellnest.store/{handleInput}</strong> is available to claim today!
+                  Claim <strong className="text-charcoal-800">sellnest.store/{handleInput}</strong> on sign up — we&apos;ll verify availability instantly.
                 </>
               ) : (
                 "Free forever • Direct UPI payment • No credit card required"
@@ -206,7 +198,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
           <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 mb-10">
             <a
               href="/signup"
-              className="inline-flex items-center gap-2 bg-charcoal-900 hover:bg-black text-white text-sm font-bold px-6 py-3.5 rounded-full shadow-md hover:shadow-lg transition-all active:scale-98"
+              className="inline-flex items-center gap-2 bg-charcoal-900 hover:bg-black text-white text-sm font-bold px-6 py-3.5 rounded-full shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
             >
               <span>Get started for free</span>
               <ArrowRight className="w-4 h-4" />
@@ -215,7 +207,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
             <button
               type="button"
               onClick={onScrollToDemo}
-              className="inline-flex items-center gap-2 bg-white/95 hover:bg-stone-50 text-charcoal-800 text-sm font-bold px-6 py-3.5 rounded-full border border-stone-300 shadow-xs hover:border-stone-400 transition-all cursor-pointer"
+              className="inline-flex items-center gap-2 bg-white/95 hover:bg-stone-50 text-charcoal-800 text-sm font-bold px-6 py-3.5 rounded-full border border-stone-300 shadow-sm hover:border-stone-400 transition-all cursor-pointer"
             >
               <Eye className="w-4 h-4 text-purple-700" />
               <span>Explore live demo store</span>
@@ -269,7 +261,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
               <div className="flex-1 text-xs leading-relaxed">
                 <p className="font-bold">✨ WhatsApp Message Prepared!</p>
                 <p className="opacity-90 mt-0.5">
-                  &ldquo;Hi Chef! I want to order 1kg Belgian Truffle Cake (Eggless 🌱) for Tomorrow 4 PM. Custom note: &apos;Happy Birthday!&apos;. Total ₹{price}&rdquo;
+                  &ldquo;Hi Chef! I want to order {selectedVariant} Belgian Truffle Cake ({selectedDiet === "eggless" ? "Eggless 🌱" : "Regular"}) for Tomorrow 4 PM. Custom note: &apos;Happy Birthday!&apos;. Total ₹{price}&rdquo;
                 </p>
               </div>
             </div>
@@ -283,7 +275,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
               <div className="p-4 sm:p-5 rounded-3xl bg-white/95 border border-stone-200/90 shadow-card hover:shadow-card-hover transition-all backdrop-blur-sm">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-emerald-500 flex items-center justify-center text-white shadow-xs">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-500 flex items-center justify-center text-white shadow-sm">
                       <MessageCircle className="w-4 h-4" />
                     </div>
                     <div>
@@ -314,7 +306,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
               </div>
 
               {/* Order Tracking & Schedule Note */}
-              <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-purple-50/80 to-indigo-50/80 border border-purple-200/80 shadow-xs space-y-2.5">
+              <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-purple-50/80 to-indigo-50/80 border border-purple-200/80 shadow-sm space-y-2.5">
                 <div className="flex items-center gap-2 text-purple-900 font-bold text-xs">
                   <Clock className="w-4 h-4 text-purple-600" />
                   <span>Scheduled Delivery Built-in</span>
@@ -342,7 +334,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                   {/* Storefront Header */}
                   <div className="flex items-center justify-between pb-2 border-b border-stone-200/80">
                     <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-full bg-purple-100 text-purple-800 flex items-center justify-center font-serif font-black text-xs border border-purple-200 shadow-2xs">
+                      <div className="w-8 h-8 rounded-full bg-purple-100 text-purple-800 flex items-center justify-center font-serif font-black text-xs border border-purple-200 shadow-sm">
                         B
                       </div>
                       <div>
@@ -358,17 +350,17 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                   </div>
 
                   {/* Product Card Showcase */}
-                  <div className="bg-white rounded-2xl p-3 border border-stone-200 shadow-xs space-y-3">
+                  <div className="bg-white rounded-2xl p-3 border border-stone-200 shadow-sm space-y-3">
                     <div className="relative rounded-xl overflow-hidden aspect-[4/3] bg-stone-100">
                       <img
                         src="https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=800&q=80"
                         alt="Belgian Chocolate Truffle Cake"
                         className="w-full h-full object-cover"
                       />
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-charcoal-900/85 backdrop-blur-xs text-white text-[10px] font-bold">
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-charcoal-900/85 backdrop-blur-sm text-white text-[10px] font-bold">
                         Bestseller 🔥
                       </span>
-                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-xs">
+                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-sm">
                         {selectedDiet === "eggless" ? "100% Eggless 🌱" : "Standard"}
                       </span>
                     </div>
@@ -401,7 +393,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                             onClick={() => setSelectedVariant("500g")}
                             className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
                               selectedVariant === "500g"
-                                ? "bg-purple-600 text-white border-purple-600 shadow-xs"
+                                ? "bg-purple-600 text-white border-purple-600 shadow-sm"
                                 : "bg-stone-50 text-charcoal-700 border-stone-200 hover:bg-stone-100"
                             }`}
                           >
@@ -412,7 +404,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                             onClick={() => setSelectedVariant("1kg")}
                             className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
                               selectedVariant === "1kg"
-                                ? "bg-purple-600 text-white border-purple-600 shadow-xs"
+                                ? "bg-purple-600 text-white border-purple-600 shadow-sm"
                                 : "bg-stone-50 text-charcoal-700 border-stone-200 hover:bg-stone-100"
                             }`}
                           >
@@ -432,7 +424,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                             onClick={() => setSelectedDiet("eggless")}
                             className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
                               selectedDiet === "eggless"
-                                ? "bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-2xs"
+                                ? "bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-sm"
                                 : "bg-stone-100 text-charcoal-600 hover:bg-stone-200"
                             }`}
                           >
@@ -443,7 +435,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                             onClick={() => setSelectedDiet("standard")}
                             className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
                               selectedDiet === "standard"
-                                ? "bg-stone-800 text-white shadow-2xs"
+                                ? "bg-stone-800 text-white shadow-sm"
                                 : "bg-stone-100 text-charcoal-600 hover:bg-stone-200"
                             }`}
                           >
@@ -457,7 +449,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                     <button
                       type="button"
                       onClick={handleSimulateOrderClick}
-                      className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 active:scale-98 transition-all cursor-pointer"
+                      className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <MessageCircle className="w-4 h-4 fill-white" />
                       <span>Order on WhatsApp &bull; {formatINR(price)}</span>
@@ -483,13 +475,15 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                   </span>
                 </div>
 
-                <div className="relative inline-block bg-white p-2.5 rounded-2xl border border-stone-200 shadow-2xs">
+                <div className="relative inline-block bg-white p-2.5 rounded-2xl border border-stone-200 shadow-sm">
                   <img
-                    src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=upi%3A%2F%2Fpay%3Fpa%3Dthebutterroom%40okaxis%26pn%3DThe%2520Butter%2520Room%26am%3D1200%26cu%3DINR"
-                    alt="Demo UPI QR"
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
+                      `upi://pay?pa=thebutterroom@okaxis&pn=The%20Butter%20Room&am=${price}&cu=INR`
+                    )}`}
+                    alt={`Demo UPI QR for ₹${price}`}
                     className="w-32 h-32 mx-auto rounded-lg"
                   />
-                  <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-charcoal-900 text-white text-[9px] font-bold whitespace-nowrap shadow-xs">
+                  <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-charcoal-900 text-white text-[9px] font-bold whitespace-nowrap shadow-sm">
                     ₹{price} Pre-filled
                   </div>
                 </div>
@@ -503,7 +497,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
               </div>
 
               {/* 0% Commission Guarantee */}
-              <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-emerald-50/80 to-teal-50/80 border border-emerald-200/80 shadow-xs space-y-2">
+              <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-emerald-50/80 to-teal-50/80 border border-emerald-200/80 shadow-sm space-y-2">
                 <div className="flex items-center gap-2 text-emerald-950 font-bold text-xs">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>0% Commission. Always.</span>
@@ -528,22 +522,22 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
             {/* Stack of Creator Avatars */}
             <div className="flex -space-x-2.5 overflow-hidden shrink-0">
               <img
-                className="inline-block h-10 w-10 rounded-full ring-2 ring-white object-cover shadow-2xs"
+                className="inline-block h-10 w-10 rounded-full ring-2 ring-white object-cover shadow-sm"
                 src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80"
                 alt="Maker Rhea"
               />
               <img
-                className="inline-block h-10 w-10 rounded-full ring-2 ring-white object-cover shadow-2xs"
+                className="inline-block h-10 w-10 rounded-full ring-2 ring-white object-cover shadow-sm"
                 src="https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=120&q=80"
                 alt="Maker Tanya"
               />
               <img
-                className="inline-block h-10 w-10 rounded-full ring-2 ring-white object-cover shadow-2xs"
+                className="inline-block h-10 w-10 rounded-full ring-2 ring-white object-cover shadow-sm"
                 src="https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=120&q=80"
                 alt="Maker Kabir"
               />
               <img
-                className="inline-block h-10 w-10 rounded-full ring-2 ring-white object-cover shadow-2xs"
+                className="inline-block h-10 w-10 rounded-full ring-2 ring-white object-cover shadow-sm"
                 src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=120&q=80"
                 alt="Maker Rohit"
               />

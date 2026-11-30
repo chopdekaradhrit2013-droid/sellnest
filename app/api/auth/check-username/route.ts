@@ -1,10 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { RESERVED_SLUGS } from "@/lib/slugUtils";
+import { escapeSqlLike } from "@/lib/utils";
 
 export async function POST(request: NextRequest) {
   try {
-    const { username } = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { available: false, error: "Invalid JSON request body." },
+        { status: 400 }
+      );
+    }
+
+    const username = body?.username;
 
     if (!username || typeof username !== "string") {
       return NextResponse.json(
@@ -21,33 +33,44 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           available: false,
-          error: "Username must be 3-30 characters and can only contain letters, numbers, underscores, and hyphens without spaces.",
+          error:
+            "Username must be 3-30 characters and can only contain letters, numbers, underscores, and hyphens without spaces.",
         },
         { status: 400 }
       );
     }
 
+    if (RESERVED_SLUGS.has(cleanUsername)) {
+      return NextResponse.json(
+        {
+          available: false,
+          error: `"${cleanUsername}" is a reserved system name. Please choose another handle.`,
+        },
+        { status: 200 }
+      );
+    }
+
     if (!isSupabaseConfigured()) {
-      // In unconfigured setup mode, inform client
       return NextResponse.json({ available: true, isDemo: true });
     }
 
     const supabase = await createServerSupabaseClient();
 
-    // Call RPC or query profiles table
     const { data, error } = await supabase
       .from("profiles")
       .select("username")
-      .ilike("username", cleanUsername)
+      .ilike("username", escapeSqlLike(cleanUsername))
       .limit(1);
 
     if (error) {
-      // If table doesn't exist yet, fall back gracefully
-      console.warn("Profiles check warning:", error.message);
-      return NextResponse.json({ available: true });
+      console.error("Profiles check error:", error.message);
+      return NextResponse.json(
+        { available: false, error: "Unable to verify username availability right now." },
+        { status: 500 }
+      );
     }
 
-    const isTaken = data && data.length > 0;
+    const isTaken = Boolean(data && data.length > 0);
     return NextResponse.json({ available: !isTaken });
   } catch (err: any) {
     return NextResponse.json(
@@ -56,4 +79,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-
