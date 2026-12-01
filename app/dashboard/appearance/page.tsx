@@ -25,7 +25,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { useDashboard } from "@/lib/DashboardContext";
-import { canUseTheme } from "@/lib/plans";
+import { canUseTheme, PLANS } from "@/lib/plans";
 import {
   saveStoreDraft,
   publishStore,
@@ -51,7 +51,8 @@ import StorefrontView from "@/components/storefront/StorefrontView";
 import ComponentLibrary21st from "@/components/dashboard/ComponentLibrary21st";
 
 export default function StoreAppearanceBuilderPage() {
-  const { store, plan, refreshStore, loading: storeLoading } = useDashboard();
+  const { store, plan: rawPlan, planLock, refreshStore, loading: storeLoading } = useDashboard();
+  const plan = planLock.isPlanExpired ? PLANS.free : rawPlan;
 
   // Active editor tab
   const [activeTab, setActiveTab] = useState<

@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getSellerStore, getStoreSubscription } from "./dashboardService";
 import { StoreSubscription, PlanConfig, getPlanConfig } from "@/lib/plans";
+import { getStorePlanLockStatus, StorePlanLockStatus } from "@/lib/planExpiry";
 
 export interface DashboardNotificationItem {
   id: string;
@@ -23,6 +24,7 @@ interface DashboardContextType {
   user: UserProfile | null;
   subscription: StoreSubscription | null;
   plan: PlanConfig;
+  planLock: StorePlanLockStatus;
   loading: boolean;
   refreshStore: () => Promise<void>;
   refreshSubscription: () => Promise<void>;
@@ -342,8 +344,25 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   };
 
-  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
   const activePlanConfig = getPlanConfig(subscription?.plan_id || store?.plan_id || "free");
+  const planLock = getStorePlanLockStatus(store, subscription);
+
+  const effectiveNotifications: DashboardNotificationItem[] = planLock.isLocked
+    ? [
+        {
+          id: "system-plan-expired-lock",
+          title: "Website Paused: Paid Plan Ended",
+          message: `Your ${activePlanConfig.name} plan ended while using ${planLock.totalPremiumCount} premium component(s). Pay for next month or remove premium components to bring your website back online.`,
+          time: "Action Required",
+          read: false,
+          type: "subscription.expired",
+          link: `/dashboard/billing?renew=${planLock.requiredPlanId}`,
+        },
+        ...notifications,
+      ]
+    : notifications;
+
+  const effectiveUnreadCount = effectiveNotifications.filter((n) => !n.read).length;
 
   return (
     <DashboardContext.Provider
@@ -352,6 +371,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         user,
         subscription,
         plan: activePlanConfig,
+        planLock,
         loading,
         refreshStore: fetchStoreAndUser,
         refreshSubscription: fetchSubscriptionOnly,
@@ -359,8 +379,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         toggleSidebar,
         searchQuery,
         setSearchQuery,
-        notifications,
-        unreadNotificationsCount,
+        notifications: effectiveNotifications,
+        unreadNotificationsCount: effectiveUnreadCount,
         markNotificationsAsRead,
         markSingleNotificationAsRead,
         refreshNotifications: fetchLiveNotifications,

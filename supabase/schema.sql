@@ -47,6 +47,7 @@ create table if not exists public.stores (
   selected_hero text default 'default',
   installed_components jsonb default '[]'::jsonb not null,
   plan_id text default 'free',
+  plan_expires_at timestamp with time zone,
   draft_settings jsonb default null,
   currency text default 'INR' not null,
   is_published boolean default true not null,
@@ -272,6 +273,7 @@ alter table public.stores add column if not exists whatsapp_number text;
 alter table public.stores add column if not exists selected_hero text default 'default';
 alter table public.stores add column if not exists installed_components jsonb default '[]'::jsonb not null;
 alter table public.stores add column if not exists plan_id text default 'free';
+alter table public.stores add column if not exists plan_expires_at timestamp with time zone;
 alter table public.stores add column if not exists draft_settings jsonb default null;
 alter table public.stores add column if not exists is_suspended boolean default false not null;
 alter table public.stores add column if not exists suspension_reason text;

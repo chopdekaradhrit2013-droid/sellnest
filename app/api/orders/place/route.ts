@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { createOrder, getStoreBySlug, getStoreProducts } from "@/lib/dashboardService";
+import { createOrder, getStoreBySlug, getStoreProducts, getStoreSubscription } from "@/lib/dashboardService";
+import { getStorePlanLockStatus } from "@/lib/planExpiry";
 import { notifyNewOrder, notifyProductOutOfStock } from "@/lib/notificationService";
 import { validateAndComputePromo } from "@/lib/promos";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -195,6 +196,14 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const localSub = await getStoreSubscription(store.id, store.seller_id);
+      if (getStorePlanLockStatus(store, localSub).isLocked) {
+        return NextResponse.json(
+          { error: "This storefront is temporarily unavailable." },
+          { status: 403 }
+        );
+      }
+
       const allProds = await getStoreProducts(store.id);
       const qtyByProduct = new Map<string, number>();
       for (const it of items) {
@@ -355,7 +364,7 @@ export async function POST(request: NextRequest) {
 
     const { data: store, error: storeErr } = await supabase
       .from("stores")
-      .select("id, name, slug, whatsapp_number, is_published, seller_id, email")
+      .select("id, name, slug, whatsapp_number, is_published, seller_id, email, plan_id, plan_expires_at, selected_hero, installed_components")
       .ilike("slug", escapeSqlLike(storeSlug))
       .maybeSingle();
 
@@ -366,6 +375,19 @@ export async function POST(request: NextRequest) {
     if (!store.is_published) {
       return NextResponse.json(
         { error: "This storefront is currently offline and not accepting orders." },
+        { status: 403 }
+      );
+    }
+
+    const { data: storeSub } = await supabase
+      .from("subscriptions")
+      .select("*")
+      .eq("store_id", store.id)
+      .maybeSingle();
+
+    if (getStorePlanLockStatus(store as any, storeSub as any).isLocked) {
+      return NextResponse.json(
+        { error: "This storefront is temporarily unavailable." },
         { status: 403 }
       );
     }

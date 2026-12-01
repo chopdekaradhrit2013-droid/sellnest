@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { DashboardProvider, useDashboard } from "@/lib/DashboardContext";
 import { Sidebar } from "@/components/dashboard/Sidebar";
 import { TopNav } from "@/components/dashboard/TopNav";
+import { PlanExpiryLockBanner } from "@/components/dashboard/PlanExpiryLockBanner";
 
 function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -25,6 +26,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
         }`}
       >
         <TopNav onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)} />
+        <PlanExpiryLockBanner />
         {isFullWidthPage ? (
           <main className="flex-1 w-full animate-in fade-in duration-200">
             {children}

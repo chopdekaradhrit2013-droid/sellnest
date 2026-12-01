@@ -20,8 +20,9 @@ import {
 } from "lucide-react";
 import { Store, Product } from "@/lib/types";
 import { formatINR, getWhatsAppUrl, copyToClipboard } from "@/lib/utils";
-import { getStoreBySlug, getStoreProducts } from "@/lib/dashboardService";
+import { loadPublicStorefront } from "@/lib/publicStoreLoader";
 import { getThemeConfig, getFontFamilyClass } from "@/lib/themes";
+import StoreUnavailableView from "@/components/storefront/StoreUnavailableView";
 
 export default function ProductDetailPage() {
   const params = useParams();
@@ -35,6 +36,7 @@ export default function ProductDetailPage() {
   const [product, setProduct] = useState<Product | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isPlanLocked, setIsPlanLocked] = useState(false);
 
   // Gallery state
   const [selectedImage, setSelectedImage] = useState<string>("");
@@ -88,15 +90,23 @@ export default function ProductDetailPage() {
     async function loadData() {
       setLoading(true);
       try {
-        const { store: storeData, isUnpublished } = await getStoreBySlug(slug, false);
-        if (!storeData || isUnpublished || !storeData.is_published) {
+        const result = await loadPublicStorefront(slug, false);
+        if (result.isPlanExpiredLocked) {
+          setStore(result.store);
+          setIsPlanLocked(true);
+          setLoading(false);
+          return;
+        }
+        const storeData = result.store;
+        if (!storeData || result.isUnpublished || !storeData.is_published) {
           setStore(null);
           setLoading(false);
           return;
         }
         setStore(storeData);
+        setIsPlanLocked(false);
 
-        const allProds = await getStoreProducts(storeData.id);
+        const allProds = result.products;
         const prod = allProds.find((p) => p.id === productId && p.is_active !== false);
 
         if (prod) {
@@ -192,6 +202,15 @@ export default function ProductDetailPage() {
         <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-3" />
         <p className="text-xs text-zinc-500 font-medium">Loading product details...</p>
       </div>
+    );
+  }
+
+  if (isPlanLocked) {
+    return (
+      <StoreUnavailableView
+        storeName={store?.name}
+        logoUrl={store?.logo_url}
+      />
     );
   }
 

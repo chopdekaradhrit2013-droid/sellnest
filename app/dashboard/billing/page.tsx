@@ -42,7 +42,7 @@ import {
 import { formatINR, copyToClipboard } from "@/lib/utils";
 
 export default function BillingPage() {
-  const { store, user, subscription, plan, refreshSubscription, loading: contextLoading } =
+  const { store, user, subscription, plan, planLock, refreshSubscription, loading: contextLoading } =
     useDashboard();
 
   const [loading, setLoading] = useState(true);
@@ -131,6 +131,22 @@ export default function BillingPage() {
     setPaymentDate(new Date().toISOString().split("T")[0]);
   }, [store?.id, contextLoading, user]);
 
+  // Auto-open payment modal when navigated with ?renew=starter|pro or ?plan=starter|pro
+  useEffect(() => {
+    if (typeof window === "undefined" || contextLoading || loading) return;
+    const params = new URLSearchParams(window.location.search);
+    const paramPlan = (params.get("renew") || params.get("plan") || "").toLowerCase();
+    if (paramPlan === "starter" || paramPlan === "pro") {
+      const target = PLANS[paramPlan];
+      if (target && (target.id !== plan.id || planLock.isPlanExpired)) {
+        setTargetPlanToChange(target);
+        setModalType("upgrade");
+        setSubmittedConfirmation(null);
+        setUpgradeModalError(null);
+      }
+    }
+  }, [contextLoading, loading, plan.id, planLock.isPlanExpired]);
+
   const handleCopyText = (text: string, key: string) => {
     copyToClipboard(text);
     setCopiedKey(key);
@@ -138,7 +154,8 @@ export default function BillingPage() {
   };
 
   const handleOpenModal = (target: PlanConfig) => {
-    if (target.id === plan.id) return;
+    const isExpiredRenewal = planLock.isPlanExpired && target.id === plan.id && target.id !== "free";
+    if (target.id === plan.id && !isExpiredRenewal) return;
 
     const planRanks: Record<PlanId, number> = { free: 0, starter: 1, pro: 2 };
     const currentRank = planRanks[plan.id];
@@ -148,8 +165,8 @@ export default function BillingPage() {
     setUpgradeModalError(null);
     setDowngradeModalError(null);
 
-    if (targetRank > currentRank) {
-      // Manual Payment Upgrade Flow
+    if (targetRank > currentRank || isExpiredRenewal) {
+      // Manual UPI Payment Upgrade or Renewal Flow
       setModalType("upgrade");
       setSubmittedConfirmation(null);
       setTransactionRef("");
@@ -565,11 +582,15 @@ export default function BillingPage() {
                     : "bg-white border border-stone-200/90 shadow-subtle hover:border-stone-300 hover:shadow-card"
                 }`}
               >
-                {/* Popular / Active Badge */}
+                {/* Popular / Active / Expired Badge */}
                 {isCurrent && (
                   <div className="absolute -top-3 left-6">
-                    <span className="bg-purple-700 text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-sm">
-                      Active Plan
+                    <span
+                      className={`text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-sm ${
+                        planLock.isPlanExpired && p.id !== "free" ? "bg-rose-600" : "bg-purple-700"
+                      }`}
+                    >
+                      {planLock.isPlanExpired && p.id !== "free" ? "Plan Expired" : "Active Plan"}
                     </span>
                   </div>
                 )}
@@ -650,15 +671,7 @@ export default function BillingPage() {
 
                 {/* Plan Action CTA */}
                 <div className="pt-2">
-                  {isCurrent ? (
-                    <button
-                      type="button"
-                      disabled
-                      className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-purple-900 bg-purple-50 border border-purple-200 cursor-default"
-                    >
-                      Currently Subscribed
-                    </button>
-                  ) : isTargetPending ? (
+                  {isTargetPending ? (
                     <button
                       type="button"
                       disabled
@@ -666,6 +679,23 @@ export default function BillingPage() {
                     >
                       <Clock className="w-3.5 h-3.5" />
                       <span>Pending Verification</span>
+                    </button>
+                  ) : isCurrent && planLock.isPlanExpired && p.id !== "free" ? (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenModal(p)}
+                      className="w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white"
+                    >
+                      <span>Pay &amp; Renew {p.name}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : isCurrent ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-purple-900 bg-purple-50 border border-purple-200 cursor-default"
+                    >
+                      Currently Subscribed
                     </button>
                   ) : (
                     <button

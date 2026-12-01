@@ -12,6 +12,10 @@ import {
   canUseComponent,
 } from "./plans";
 import { TRENDING_21ST_COMPONENTS } from "./trendingComponents21st";
+import {
+  isSubscriptionExpired,
+  buildFreeTierComponentSanitization,
+} from "./planExpiry";
 import { notifyUpgradeReviewed, notifyOrderStatusChanged } from "./notificationService";
 import { escapeSqlLike, sanitizeExternalUrl } from "./utils";
 import {
@@ -340,7 +344,8 @@ function enforcePlanOnStoreUpdates(
 
 export async function updateStore(storeId: string, updates: Partial<Store>): Promise<{ data: Store | null; error: string | null }> {
   const sub = await getStoreSubscription(storeId);
-  const safeUpdates = enforcePlanOnStoreUpdates(sub.plan_id, updates);
+  const effectivePlanId: PlanId = isSubscriptionExpired(sub) ? "free" : sub.plan_id;
+  const safeUpdates = enforcePlanOnStoreUpdates(effectivePlanId, updates);
 
   if (!isSupabaseConfigured() || !isUuid(storeId)) {
     const current = getLocalData<Store | null>(STORAGE_STORE, null);
@@ -724,7 +729,12 @@ export async function changeStorePlan(
     setLocalData(STORAGE_SUBSCRIPTION, updated);
     const localStore = getLocalData<Store | null>(STORAGE_STORE, null);
     if (localStore) {
-      setLocalData(STORAGE_STORE, { ...localStore, plan_id: newPlanId, updated_at: now.toISOString() });
+      setLocalData(STORAGE_STORE, {
+        ...localStore,
+        plan_id: newPlanId,
+        plan_expires_at: newPlanId === "free" ? null : expiresAt,
+        updated_at: now.toISOString(),
+      });
     }
   }
 
@@ -778,10 +788,21 @@ export async function changeStorePlan(
       setLocalData(STORAGE_SUBSCRIPTIONS_MAP, subsMap);
     }
 
-    await supabase
+    const { error: storeSyncErr } = await supabase
       .from("stores")
-      .update({ plan_id: newPlanId, updated_at: now.toISOString() })
+      .update({
+        plan_id: newPlanId,
+        plan_expires_at: newPlanId === "free" ? null : expiresAt,
+        updated_at: now.toISOString(),
+      })
       .eq("id", storeId);
+
+    if (storeSyncErr && storeSyncErr.message?.includes("plan_expires_at")) {
+      await supabase
+        .from("stores")
+        .update({ plan_id: newPlanId, updated_at: now.toISOString() })
+        .eq("id", storeId);
+    }
 
     if (!options?.skipInvoice && invoiceAmount > 0) {
       await supabase.from("billing_invoices").insert({
@@ -799,6 +820,82 @@ export async function changeStorePlan(
   }
 
   return { data: updated, error: null };
+}
+
+/**
+ * Strip all Starter/Pro premium components from a store and downgrade it cleanly
+ * to the Free plan so the storefront goes back online without paid components.
+ */
+export async function removeStorePremiumComponents(
+  storeId: string,
+  sellerId: string
+): Promise<{ store: Store | null; subscription: StoreSubscription | null; error: string | null }> {
+  const currentStore = await getSellerStore(storeId);
+  if (!currentStore) {
+    return { store: null, subscription: null, error: "Store not found." };
+  }
+
+  const sanitized = buildFreeTierComponentSanitization(currentStore);
+  const nowIso = new Date().toISOString();
+
+  // Downgrade subscription to active free plan first
+  const { data: updatedSub, error: subErr } = await changeStorePlan(storeId, sellerId, "free", {
+    skipInvoice: true,
+    paymentMethodLabel: "Downgrade (Removed Premium Components)",
+  });
+  if (subErr) {
+    return { store: null, subscription: null, error: subErr };
+  }
+
+  if (!isSupabaseConfigured() || !isUuid(storeId)) {
+    const localStore = getLocalData<Store | null>(STORAGE_STORE, currentStore);
+    const updatedStore: Store = {
+      ...(localStore || currentStore),
+      selected_hero: sanitized.selected_hero || "default",
+      installed_components: sanitized.installed_components || [],
+      draft_settings: sanitized.draft_settings ?? null,
+      plan_id: "free",
+      plan_expires_at: null,
+      updated_at: nowIso,
+    };
+    setLocalData(STORAGE_STORE, updatedStore);
+    return { store: updatedStore, subscription: updatedSub, error: null };
+  }
+
+  const supabase = await getSupabaseClient();
+  const payloadWithExpiry: Record<string, any> = {
+    selected_hero: sanitized.selected_hero || "default",
+    installed_components: sanitized.installed_components || [],
+    draft_settings: sanitized.draft_settings ?? null,
+    plan_id: "free",
+    plan_expires_at: null,
+    updated_at: nowIso,
+  };
+
+  let { data: updatedStore, error: storeErr } = await supabase
+    .from("stores")
+    .update(payloadWithExpiry)
+    .eq("id", storeId)
+    .select()
+    .single();
+
+  if (storeErr && storeErr.message?.includes("plan_expires_at")) {
+    delete payloadWithExpiry.plan_expires_at;
+    const retry = await supabase
+      .from("stores")
+      .update(payloadWithExpiry)
+      .eq("id", storeId)
+      .select()
+      .single();
+    updatedStore = retry.data;
+    storeErr = retry.error;
+  }
+
+  if (storeErr) {
+    return { store: null, subscription: updatedSub, error: storeErr.message };
+  }
+
+  return { store: updatedStore as Store, subscription: updatedSub, error: null };
 }
 
 export async function getBillingInvoices(storeId: string): Promise<BillingInvoice[]> {
@@ -905,7 +1002,7 @@ export async function createUpgradeRequest(
   const trustedAmount = billingCycle === "yearly" ? targetPlan.priceYearly : targetPlan.priceMonthly;
   const safeProofUrl = sanitizeExternalUrl(payment_proof_url, true) || undefined;
 
-  if (currentSub.plan_id === target_plan_id) {
+  if (currentSub.plan_id === target_plan_id && !isSubscriptionExpired(currentSub)) {
     return {
       data: null,
       error: `Your store is already active on the ${targetPlan.name} plan.`,

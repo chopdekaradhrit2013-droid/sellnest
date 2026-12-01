@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import { Store, OrderStatus } from "@/lib/types";
 import { formatINR, getWhatsAppUrl } from "@/lib/utils";
-import { getStoreBySlug } from "@/lib/dashboardService";
+import { loadPublicStorefront } from "@/lib/publicStoreLoader";
+import StoreUnavailableView from "@/components/storefront/StoreUnavailableView";
 
 const STATUS_STEPS: Array<{ id: OrderStatus; label: string; desc: string }> = [
   { id: "pending", label: "Order Received", desc: "Awaiting confirmation from maker" },
@@ -36,6 +37,7 @@ function OrderTrackingContent() {
   const initialPhone = searchParams.get("phone") || "";
 
   const [store, setStore] = useState<Store | null>(null);
+  const [isPlanLocked, setIsPlanLocked] = useState(false);
   const [orderQuery, setOrderQuery] = useState(initialOrder);
   const [phoneQuery, setPhoneQuery] = useState(initialPhone);
 
@@ -46,9 +48,14 @@ function OrderTrackingContent() {
   useEffect(() => {
     async function loadStore() {
       if (slug) {
-        const { store: sData, isUnpublished } = await getStoreBySlug(slug, false);
-        if (sData && !isUnpublished) {
-          setStore(sData);
+        const result = await loadPublicStorefront(slug, false);
+        if (result.isPlanExpiredLocked) {
+          setStore(result.store);
+          setIsPlanLocked(true);
+          return;
+        }
+        if (result.store && !result.isUnpublished) {
+          setStore(result.store);
         }
       }
     }
@@ -113,6 +120,15 @@ function OrderTrackingContent() {
     const idx = STATUS_STEPS.findIndex((s) => s.id === st);
     return idx >= 0 ? idx : 0;
   }, [trackedOrder]);
+
+  if (isPlanLocked) {
+    return (
+      <StoreUnavailableView
+        storeName={store?.name}
+        logoUrl={store?.logo_url}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FBFBFA] text-zinc-900 pb-20">

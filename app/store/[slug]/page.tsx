@@ -11,11 +11,10 @@ import {
   Lock,
 } from "lucide-react";
 import { Store, Product } from "@/lib/types";
-import { getStoreBySlug, getStoreProducts } from "@/lib/dashboardService";
+import { loadPublicStorefront } from "@/lib/publicStoreLoader";
 import { getWhatsAppUrl } from "@/lib/utils";
-import { createClient } from "@/lib/supabase/client";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
 import StorefrontView from "@/components/storefront/StorefrontView";
+import StoreUnavailableView from "@/components/storefront/StoreUnavailableView";
 
 function StorefrontContent() {
   const params = useParams();
@@ -27,68 +26,19 @@ function StorefrontContent() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [isUnpublished, setIsUnpublished] = useState(false);
+  const [isPlanLocked, setIsPlanLocked] = useState(false);
   const [isOwnerPreview, setIsOwnerPreview] = useState(false);
 
   useEffect(() => {
     async function loadStore() {
       setLoading(true);
       try {
-        let canPreviewDraft = false;
-        if (requestedDraft) {
-          if (!isSupabaseConfigured()) {
-            canPreviewDraft = true;
-          } else {
-            try {
-              const supabase = createClient();
-              const {
-                data: { user },
-              } = await supabase.auth.getUser();
-              if (user) {
-                canPreviewDraft = true;
-              }
-            } catch {
-              canPreviewDraft = false;
-            }
-          }
-        }
-
-        const { store: fetchedStore, isUnpublished: unpublishedFlag } = await getStoreBySlug(
-          slug,
-          canPreviewDraft
-        );
-
-        if (!fetchedStore) {
-          setStore(null);
-          setIsUnpublished(false);
-          setIsOwnerPreview(false);
-          setLoading(false);
-          return;
-        }
-
-        if (canPreviewDraft && isSupabaseConfigured()) {
-          const supabase = createClient();
-          const {
-            data: { user },
-          } = await supabase.auth.getUser();
-          if (!user || user.id !== fetchedStore.seller_id) {
-            canPreviewDraft = false;
-          }
-        }
-
-        if ((unpublishedFlag || !fetchedStore.is_published) && !canPreviewDraft) {
-          setStore(fetchedStore);
-          setIsUnpublished(true);
-          setIsOwnerPreview(false);
-          setLoading(false);
-          return;
-        }
-
-        setStore(fetchedStore);
-        setIsUnpublished(false);
-        setIsOwnerPreview(canPreviewDraft);
-
-        const prods = await getStoreProducts(fetchedStore.id);
-        setProducts(prods);
+        const result = await loadPublicStorefront(slug, requestedDraft);
+        setStore(result.store);
+        setProducts(result.products);
+        setIsUnpublished(result.isUnpublished);
+        setIsPlanLocked(result.isPlanExpiredLocked);
+        setIsOwnerPreview(result.isOwnerPreview);
       } catch (err) {
         console.error("Error loading storefront:", err);
       } finally {
@@ -109,6 +59,16 @@ function StorefrontContent() {
         <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-3" />
         <p className="text-xs text-zinc-500 font-medium">Loading storefront...</p>
       </div>
+    );
+  }
+
+  // 0. Paid plan ended while store uses premium components
+  if (isPlanLocked) {
+    return (
+      <StoreUnavailableView
+        storeName={store?.name}
+        logoUrl={store?.logo_url}
+      />
     );
   }
 

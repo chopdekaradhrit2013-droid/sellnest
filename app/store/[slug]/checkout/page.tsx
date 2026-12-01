@@ -25,8 +25,9 @@ import {
 import { Store, Product } from "@/lib/types";
 import { formatINR } from "@/lib/utils";
 import { validateAndComputePromo } from "@/lib/promos";
-import { getStoreBySlug, getStoreProducts } from "@/lib/dashboardService";
+import { loadPublicStorefront } from "@/lib/publicStoreLoader";
 import { getThemeConfig, getFontFamilyClass } from "@/lib/themes";
+import StoreUnavailableView from "@/components/storefront/StoreUnavailableView";
 
 function toLocalDateStr(d: Date): string {
   const yr = d.getFullYear();
@@ -44,6 +45,7 @@ export default function CheckoutPage() {
 
   const [store, setStore] = useState<Store | null>(null);
   const [isUnpublishedStore, setIsUnpublishedStore] = useState(false);
+  const [isPlanLocked, setIsPlanLocked] = useState(false);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<{ [productId: string]: number }>({});
   const [cartVariants, setCartVariants] = useState<{ [productId: string]: string }>({});
@@ -87,12 +89,19 @@ export default function CheckoutPage() {
     async function loadData() {
       setLoading(true);
       try {
-        const { store: storeData, isUnpublished } = await getStoreBySlug(slug, false);
+        const result = await loadPublicStorefront(slug, false);
+        if (result.isPlanExpiredLocked) {
+          setStore(result.store);
+          setIsPlanLocked(true);
+          setLoading(false);
+          return;
+        }
+        const storeData = result.store;
         if (!storeData) {
           setLoading(false);
           return;
         }
-        if (isUnpublished || !storeData.is_published) {
+        if (result.isUnpublished || !storeData.is_published) {
           setStore(storeData);
           setIsUnpublishedStore(true);
           setLoading(false);
@@ -100,8 +109,9 @@ export default function CheckoutPage() {
         }
         setStore(storeData);
         setIsUnpublishedStore(false);
+        setIsPlanLocked(false);
 
-        const prods = await getStoreProducts(storeData.id);
+        const prods = result.products;
         setAllProducts(prods);
 
         if (typeof window !== "undefined") {
@@ -364,6 +374,15 @@ export default function CheckoutPage() {
         <Loader2 className="w-8 h-8 text-purple-600 animate-spin mb-3" />
         <p className="text-xs text-zinc-500 font-medium">Loading checkout...</p>
       </div>
+    );
+  }
+
+  if (isPlanLocked) {
+    return (
+      <StoreUnavailableView
+        storeName={store?.name}
+        logoUrl={store?.logo_url}
+      />
     );
   }
 

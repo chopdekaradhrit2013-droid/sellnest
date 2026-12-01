@@ -58,6 +58,7 @@ export interface Store {
   currency: string;
   is_published: boolean;
   plan_id?: "free" | "starter" | "pro";
+  plan_expires_at?: string | null;
   selected_hero?: string;
   installed_components?: string[];
   draft_settings?: StoreCustomization | null;
