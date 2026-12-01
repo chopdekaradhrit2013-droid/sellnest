@@ -77,6 +77,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (typeof paymentProofUrl === "string" && paymentProofUrl.length > 2_500_000) {
+      return NextResponse.json(
+        { error: "Uploaded screenshot is too large. Please attach a smaller image under 2MB." },
+        { status: 400 }
+      );
+    }
+
     const safeProofUrl = sanitizeExternalUrl(paymentProofUrl, true) || undefined;
     const resolvedSellerName =
       (typeof sellerName === "string" && sellerName.trim()) ||

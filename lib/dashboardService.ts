@@ -1044,32 +1044,9 @@ export async function createUpgradeRequest(
   };
 
   if (isSupabaseConfigured() && isUuid(store_id)) {
-    const supabase = await getSupabaseClient();
-    let { data, error } = await supabase
-      .from("subscription_upgrade_requests")
-      .insert({
-        request_number: newRequest.request_number,
-        store_id: newRequest.store_id,
-        store_name: newRequest.store_name,
-        seller_id: newRequest.seller_id,
-        seller_name: newRequest.seller_name,
-        seller_email: newRequest.seller_email,
-        current_plan_id: newRequest.current_plan_id,
-        target_plan_id: newRequest.target_plan_id,
-        billing_cycle: billingCycle,
-        amount: newRequest.amount,
-        currency: newRequest.currency,
-        payment_method: newRequest.payment_method,
-        transaction_reference: newRequest.transaction_reference,
-        payment_date: newRequest.payment_date,
-        payment_proof_url: newRequest.payment_proof_url,
-        status: "pending",
-      })
-      .select()
-      .single();
-
-    if (error && (error.code === "42703" || error.code === "PGRST204")) {
-      const retry = await supabase
+    try {
+      const supabase = await getSupabaseClient();
+      let { data, error } = await supabase
         .from("subscription_upgrade_requests")
         .insert({
           request_number: newRequest.request_number,
@@ -1080,6 +1057,7 @@ export async function createUpgradeRequest(
           seller_email: newRequest.seller_email,
           current_plan_id: newRequest.current_plan_id,
           target_plan_id: newRequest.target_plan_id,
+          billing_cycle: billingCycle,
           amount: newRequest.amount,
           currency: newRequest.currency,
           payment_method: newRequest.payment_method,
@@ -1090,16 +1068,45 @@ export async function createUpgradeRequest(
         })
         .select()
         .single();
-      data = retry.data;
-      error = retry.error;
-    }
 
-    if (error) {
-      return { data: null, error: error.message };
-    }
+      if (error && (error.code === "42703" || error.code === "PGRST204")) {
+        const retry = await supabase
+          .from("subscription_upgrade_requests")
+          .insert({
+            request_number: newRequest.request_number,
+            store_id: newRequest.store_id,
+            store_name: newRequest.store_name,
+            seller_id: newRequest.seller_id,
+            seller_name: newRequest.seller_name,
+            seller_email: newRequest.seller_email,
+            current_plan_id: newRequest.current_plan_id,
+            target_plan_id: newRequest.target_plan_id,
+            amount: newRequest.amount,
+            currency: newRequest.currency,
+            payment_method: newRequest.payment_method,
+            transaction_reference: newRequest.transaction_reference,
+            payment_date: newRequest.payment_date,
+            payment_proof_url: newRequest.payment_proof_url,
+            status: "pending",
+          })
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
-    if (data) {
-      newRequest.id = data.id;
+      if (error) {
+        return { data: null, error: error.message };
+      }
+
+      if (data) {
+        newRequest.id = data.id;
+      }
+    } catch (insertErr: any) {
+      return {
+        data: null,
+        error: insertErr?.message || "Database connection error while saving upgrade request.",
+      };
     }
   }
 

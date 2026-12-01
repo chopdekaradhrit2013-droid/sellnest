@@ -178,21 +178,73 @@ export default function BillingPage() {
     }
   };
 
-  // Image upload handler with size validation (<= 5MB)
+  // Image upload handler with automatic client-side compression (keeps Vercel request well below 4.5MB limit)
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      setUpgradeModalError("Screenshot image size must be less than 5MB.");
+    if (file.size > 10 * 1024 * 1024) {
+      setUpgradeModalError("Screenshot image size must be less than 10MB.");
       return;
     }
 
     setUpgradeModalError(null);
     setProofFileName(file.name);
+
     const reader = new FileReader();
     reader.onloadend = () => {
-      setPaymentProofBase64(reader.result as string);
+      const rawDataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1200;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            let compressed = canvas.toDataURL("image/jpeg", 0.78);
+            if (compressed.length > 1_500_000) {
+              compressed = canvas.toDataURL("image/jpeg", 0.55);
+            }
+            if (compressed.length > 2_000_000) {
+              setUpgradeModalError("Compressed screenshot is still too large. Please upload a smaller screenshot or submit your UTR without an image.");
+              setPaymentProofBase64(null);
+              setProofFileName(null);
+              return;
+            }
+            setPaymentProofBase64(compressed);
+            return;
+          }
+        } catch {
+          // Fallback to raw data URL only if under 1.8MB
+        }
+
+        if (rawDataUrl.length > 1_800_000) {
+          setUpgradeModalError("Screenshot is too large for upload. Please upload an image under 1.5MB or submit without screenshot.");
+          setPaymentProofBase64(null);
+          setProofFileName(null);
+          return;
+        }
+        setPaymentProofBase64(rawDataUrl);
+      };
+      img.onerror = () => {
+        setUpgradeModalError("Could not read image file. Please try a PNG or JPG screenshot.");
+        setPaymentProofBase64(null);
+        setProofFileName(null);
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -200,7 +252,11 @@ export default function BillingPage() {
   // Submit Manual Upgrade Request
   const handleSubmitUpgradeRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetPlanToChange || !store?.id) return;
+    if (!targetPlanToChange) return;
+    if (!store?.id) {
+      setUpgradeModalError("Store session is still loading. Please refresh the page and try again.");
+      return;
+    }
 
     if (!transactionRef.trim() || transactionRef.trim().length < 5) {
       setUpgradeModalError("Please enter a valid Transaction Reference / UTR number (minimum 5 characters).");
@@ -229,17 +285,35 @@ export default function BillingPage() {
         }),
       });
 
-      const result = await res.json();
+      const rawText = await res.text();
+      let result: any = {};
+      try {
+        result = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        result = {
+          error:
+            res.status === 413
+              ? "Attached screenshot is too large. Please remove the screenshot or upload a smaller image."
+              : `Server returned an unexpected response (${res.status}).`,
+        };
+      }
 
       if (!res.ok || result.error) {
-        setUpgradeModalError(result.error || "Failed to submit upgrade request.");
+        setUpgradeModalError(result.error || `Failed to submit upgrade request (${res.status}).`);
       } else {
         // Successful submission -> Show Confirmation Screen
         setSubmittedConfirmation(result.request);
         await fetchSubscriptionData();
       }
     } catch (err: any) {
-      setUpgradeModalError(err.message || "Failed to connect to verification server.");
+      const msg = err?.message || "";
+      if (msg.toLowerCase().includes("failed to fetch")) {
+        setUpgradeModalError(
+          "Could not reach the server (network interrupted or attached screenshot too large). Please check your connection or try submitting with just your UTR."
+        );
+      } else {
+        setUpgradeModalError(msg || "Failed to connect to verification server.");
+      }
     } finally {
       setSubmittingUpgradeReq(false);
     }
