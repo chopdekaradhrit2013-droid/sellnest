@@ -230,7 +230,13 @@ function SignUpContent() {
       });
 
       if (error) {
-        setServerError(error.message);
+        if (error.message?.toLowerCase().includes("database error saving new user")) {
+          setServerError(
+            "Database error saving new user. Re-run the latest supabase/schema.sql in your Supabase SQL Editor (the auth signup trigger or columns are out of sync or hit a unique/constraint conflict)."
+          );
+        } else {
+          setServerError(error.message);
+        }
         setIsLoading(false);
         return;
       }

@@ -260,6 +260,44 @@ create table if not exists public.platform_settings (
 );
 
 -- ==============================================================================
+-- Idempotent Column Migrations for Existing Databases
+-- ==============================================================================
+alter table public.profiles add column if not exists is_admin boolean default false not null;
+alter table public.profiles add column if not exists is_suspended boolean default false not null;
+alter table public.profiles add column if not exists suspended_reason text;
+alter table public.profiles add column if not exists suspended_at timestamp with time zone;
+
+alter table public.stores add column if not exists business_category text default 'General';
+alter table public.stores add column if not exists whatsapp_number text;
+alter table public.stores add column if not exists selected_hero text default 'default';
+alter table public.stores add column if not exists installed_components jsonb default '[]'::jsonb not null;
+alter table public.stores add column if not exists plan_id text default 'free';
+alter table public.stores add column if not exists draft_settings jsonb default null;
+alter table public.stores add column if not exists is_suspended boolean default false not null;
+alter table public.stores add column if not exists suspension_reason text;
+alter table public.stores add column if not exists moderation_note text;
+
+alter table public.products add column if not exists is_eggless boolean default false not null;
+alter table public.products add column if not exists is_sold_out boolean default false not null;
+alter table public.products add column if not exists prep_time text;
+alter table public.products add column if not exists variants jsonb default '[]'::jsonb not null;
+
+alter table public.orders add column if not exists order_code text unique;
+alter table public.orders add column if not exists city text;
+alter table public.orders add column if not exists state text;
+alter table public.orders add column if not exists pincode text;
+alter table public.orders add column if not exists delivery_date text;
+alter table public.orders add column if not exists delivery_slot text;
+alter table public.orders add column if not exists custom_message text;
+alter table public.orders add column if not exists dietary_preference text;
+alter table public.orders add column if not exists discount_amount numeric(10, 2) default 0;
+alter table public.orders add column if not exists promo_code text;
+alter table public.orders add column if not exists subtotal_amount numeric(10, 2) default 0;
+alter table public.orders add column if not exists delivery_fee numeric(10, 2) default 0;
+
+alter table public.subscription_upgrade_requests add column if not exists billing_cycle text default 'monthly' not null;
+
+-- ==============================================================================
 -- Row Level Security (RLS) Setup
 -- ==============================================================================
 
@@ -481,37 +519,61 @@ create policy "Only admins can update platform settings" on public.platform_sett
 -- ==============================================================================
 
 create or replace function public.handle_new_user()
-returns trigger as $$
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
 declare
   v_username text;
   v_fullname text;
+  v_email text;
   v_slug text;
   v_category text;
+  v_id_suffix text;
 begin
-  v_username := lower(coalesce(new.raw_user_meta_data->>'username', ''));
-  if v_username = '' or length(v_username) < 3 then
-    v_username := lower(regexp_replace(split_part(new.email, '@', 1), '[^a-z0-9_-]', '', 'g'));
+  v_id_suffix := substr(replace(new.id::text, '-', ''), 1, 6);
+  v_email := coalesce(nullif(trim(new.email), ''), new.id::text || '@users.sellnest.local');
+
+  -- Sanitize username so it always satisfies username_format (^[a-z0-9_-]+$) and username_length (3..30)
+  v_username := lower(regexp_replace(coalesce(new.raw_user_meta_data->>'username', ''), '[^a-z0-9_-]', '', 'g'));
+  v_username := substr(v_username, 1, 30);
+
+  if length(v_username) < 3 then
+    v_username := lower(regexp_replace(split_part(v_email, '@', 1), '[^a-z0-9_-]', '', 'g'));
+    v_username := substr(v_username, 1, 30);
     if length(v_username) < 3 then
-      v_username := 'user_' || substr(replace(new.id::text, '-', ''), 1, 8);
+      v_username := 'user_' || v_id_suffix;
     end if;
   end if;
 
-  -- Ensure username is unique in profiles
+  -- Ensure username is unique in profiles while staying within 30 chars
   if exists (select 1 from public.profiles where lower(username) = v_username and id <> new.id) then
-    v_username := substr(v_username, 1, 20) || '_' || substr(replace(new.id::text, '-', ''), 1, 6);
+    v_username := substr(v_username, 1, 23) || '_' || v_id_suffix;
   end if;
 
-  v_fullname := coalesce(new.raw_user_meta_data->>'full_name', v_username, 'My Store');
-  v_category := coalesce(new.raw_user_meta_data->>'business_category', 'Handcrafted & Artisanal Goods');
+  v_fullname := coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'), ''), v_username, 'My Store');
+  v_category := coalesce(nullif(trim(new.raw_user_meta_data->>'business_category'), ''), 'Handcrafted & Artisanal Goods');
+
+  -- Remove orphaned profile rows for the same email whose auth.users record no longer exists
+  delete from public.profiles p
+  where lower(p.email) = lower(v_email)
+    and p.id <> new.id
+    and not exists (select 1 from auth.users u where u.id = p.id);
+
+  -- Avoid profiles_email_unique_idx collision if another active profile shares this email
+  if exists (select 1 from public.profiles where lower(email) = lower(v_email) and id <> new.id) then
+    v_email := new.id::text || '+' || v_email;
+  end if;
 
   insert into public.profiles (id, full_name, username, email, avatar_url, is_admin, created_at, updated_at)
   values (
     new.id,
     v_fullname,
     v_username,
-    new.email,
-    coalesce(new.raw_user_meta_data->>'avatar_url', null),
-    (lower(trim(new.email)) = 'chopdekaradhrit2013@gmail.com'),
+    v_email,
+    nullif(trim(coalesce(new.raw_user_meta_data->>'avatar_url', '')), ''),
+    (lower(trim(coalesce(new.email, ''))) = 'chopdekaradhrit2013@gmail.com'),
     now(),
     now()
   )
@@ -519,36 +581,42 @@ begin
     full_name = excluded.full_name,
     username = excluded.username,
     email = excluded.email,
-    is_admin = (lower(trim(excluded.email)) = 'chopdekaradhrit2013@gmail.com' or public.profiles.is_admin),
+    is_admin = (lower(trim(coalesce(new.email, ''))) = 'chopdekaradhrit2013@gmail.com' or public.profiles.is_admin),
     updated_at = now();
 
-  v_slug := v_username;
-  if exists (select 1 from public.stores where lower(slug) = v_slug and seller_id <> new.id) then
-    v_slug := substr(v_slug, 1, 20) || '-' || substr(replace(new.id::text, '-', ''), 1, 6);
+  -- Sanitize store slug so it always satisfies store_slug_format (^[a-z0-9_-]+$)
+  v_slug := lower(regexp_replace(v_username, '[^a-z0-9_-]', '', 'g'));
+  if v_slug = '' then
+    v_slug := 'store-' || v_id_suffix;
   end if;
 
-  if v_slug <> '' then
-    insert into public.stores (seller_id, name, slug, description, business_category, email, whatsapp_number, theme, accent_color, secondary_color, font_family, is_published)
-    values (
-      new.id,
-      v_fullname,
-      v_slug,
-      'Welcome to ' || v_fullname || ' on SellNest. Browse our ' || lower(v_category) || ' and order directly via WhatsApp.',
-      v_category,
-      new.email,
-      coalesce(new.raw_user_meta_data->>'whatsapp_number', ''),
-      'modern',
-      '#7C3AED',
-      '#4F46E5',
-      'sans',
-      true
-    )
-    on conflict do nothing;
+  if exists (select 1 from public.stores where lower(slug) = v_slug and seller_id <> new.id) then
+    v_slug := substr(v_slug, 1, 23) || '-' || v_id_suffix;
   end if;
+
+  insert into public.stores (seller_id, name, slug, description, business_category, email, whatsapp_number, theme, accent_color, secondary_color, font_family, is_published)
+  values (
+    new.id,
+    v_fullname,
+    v_slug,
+    'Welcome to ' || v_fullname || ' on SellNest. Browse our ' || lower(v_category) || ' and order directly via WhatsApp.',
+    v_category,
+    coalesce(nullif(trim(new.email), ''), v_email),
+    coalesce(new.raw_user_meta_data->>'whatsapp_number', ''),
+    'modern',
+    '#7C3AED',
+    '#4F46E5',
+    'sans',
+    true
+  )
+  on conflict do nothing;
 
   return new;
+exception when others then
+  raise warning 'handle_new_user failed for user %: % (SQLSTATE %)', new.id, sqlerrm, sqlstate;
+  return new;
 end;
-$$ language plpgsql security definer;
+$$;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
@@ -557,12 +625,18 @@ create trigger on_auth_user_created
 
 -- Auto-confirm all users immediately on signup (bypasses manual email confirmation)
 create or replace function public.auto_confirm_user()
-returns trigger as $$
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
 begin
   new.email_confirmed_at := coalesce(new.email_confirmed_at, now());
   return new;
+exception when others then
+  return new;
 end;
-$$ language plpgsql security definer;
+$$;
 
 drop trigger if exists on_auth_user_auto_confirm on auth.users;
 create trigger on_auth_user_auto_confirm
@@ -576,7 +650,11 @@ update auth.users set email_confirmed_at = now() where email_confirmed_at is nul
 update public.profiles set is_admin = true where lower(trim(email)) = 'chopdekaradhrit2013@gmail.com';
 
 create or replace function public.get_email_by_username(p_username text)
-returns text as $$
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
 declare
   v_email text;
 begin
@@ -586,10 +664,14 @@ begin
   limit 1;
   return v_email;
 end;
-$$ language plpgsql security definer;
+$$;
 
 create or replace function public.check_username_available(p_username text)
-returns boolean as $$
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
 begin
   return not exists (
     select 1
@@ -597,10 +679,14 @@ begin
     where lower(username) = lower(trim(p_username))
   );
 end;
-$$ language plpgsql security definer;
+$$;
 
 create or replace function public.check_store_slug_available(p_slug text, p_store_id uuid default null)
-returns boolean as $$
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
 begin
   return not exists (
     select 1
@@ -609,7 +695,7 @@ begin
     and (p_store_id is null or id <> p_store_id)
   );
 end;
-$$ language plpgsql security definer;
+$$;
 
 
 -- ==============================================================================

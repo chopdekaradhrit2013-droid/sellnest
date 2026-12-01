@@ -219,10 +219,35 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         .eq("id", authUser.id)
         .maybeSingle();
 
+      const fallbackUsername =
+        (authUser.user_metadata?.username ||
+          (authUser.email || "").split("@")[0] ||
+          `user_${authUser.id.slice(0, 8)}`)
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]/g, "")
+          .slice(0, 30) || `user_${authUser.id.slice(0, 8)}`;
+
+      if (!profile && authUser.email) {
+        try {
+          await supabase.from("profiles").upsert(
+            {
+              id: authUser.id,
+              full_name: authUser.user_metadata?.full_name || fallbackUsername,
+              username: fallbackUsername.length >= 3 ? fallbackUsername : `user_${authUser.id.slice(0, 8)}`,
+              email: authUser.email,
+              avatar_url: authUser.user_metadata?.avatar_url || null,
+            },
+            { onConflict: "id" }
+          );
+        } catch {
+          // Non-blocking fallback
+        }
+      }
+
       const profileObj: UserProfile = {
         id: authUser.id,
         full_name: profile?.full_name || authUser.user_metadata?.full_name || "Artisan Seller",
-        username: profile?.username || authUser.user_metadata?.username || "mystore",
+        username: profile?.username || fallbackUsername,
         email: authUser.email || "",
         avatar_url: profile?.avatar_url,
         created_at: authUser.created_at,
