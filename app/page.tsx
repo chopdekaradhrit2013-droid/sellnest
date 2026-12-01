@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Navbar } from "@/components/Navbar";
+import { SellNestCrowdHero } from "@/components/ui/sellnest-crowd-hero";
 import { HeroSection } from "@/components/HeroSection";
 import { SocialProofSection } from "@/components/SocialProofSection";
 import { FeaturesSection } from "@/components/FeaturesSection";
@@ -34,7 +35,13 @@ export default function HomePage() {
       <Navbar />
 
       <main className="flex-1">
-        {/* 2. HERO SECTION */}
+        {/* 2. ANIMATED CROWD HERO */}
+        <SellNestCrowdHero
+          onOpenCreateStore={handleOpenCreateStore}
+          onScrollToDemo={handleScrollToDemo}
+        />
+
+        {/* 3. INTERACTIVE STORE EXPERIENCE SHOWCASE */}
         <HeroSection
           onOpenCreateStore={handleOpenCreateStore}
           onScrollToDemo={handleScrollToDemo}

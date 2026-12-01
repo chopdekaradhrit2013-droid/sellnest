@@ -2,10 +2,7 @@
 
 import React, { useState } from "react";
 import {
-  ArrowRight,
-  CheckCircle2,
   MessageCircle,
-  Eye,
   Zap,
   ShieldCheck,
   Calendar,
@@ -90,21 +87,11 @@ function BackgroundPaths() {
 }
 
 export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionProps) {
-  const [handleInput, setHandleInput] = useState("");
   const [selectedVariant, setSelectedVariant] = useState<"500g" | "1kg">("1kg");
   const [selectedDiet, setSelectedDiet] = useState<"standard" | "eggless">("eggless");
   const [orderSimulated, setOrderSimulated] = useState(false);
 
   const price = selectedVariant === "1kg" ? 1200 : 650;
-
-  const handleClaimStore = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (handleInput.trim()) {
-      window.location.href = `/signup?handle=${encodeURIComponent(handleInput.trim())}`;
-      return;
-    }
-    onOpenCreateStore();
-  };
 
   const handleSimulateOrderClick = () => {
     setOrderSimulated(true);
@@ -114,131 +101,15 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
   };
 
   return (
-    <section className="relative pt-24 pb-20 md:pt-36 md:pb-28 overflow-hidden">
+    <section className="relative py-16 md:py-24 overflow-hidden border-t border-stone-200/70 bg-white/40">
       {/* 21st.dev Background Paths Canvas */}
       <BackgroundPaths />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* ========================================================= */}
-        {/* TOP SECTION: KINETIC TYPOGRAPHY & VALUE PROPOSITION */}
-        {/* ========================================================= */}
-        <div className="max-w-4xl mx-auto text-center">
-          {/* Trust Pill / Micro-Announcement */}
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/90 border border-purple-200/80 shadow-sm mb-6 text-xs md:text-sm text-charcoal-700 backdrop-blur-sm animate-in fade-in duration-300">
-            <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="font-bold text-purple-900">SellNest Studio</span>
-            <span className="text-stone-300">•</span>
-            <span className="text-charcoal-600 font-medium">Built for Instagram Sellers, Bakers & Creators</span>
-            <span className="text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full ml-1">
-              0% Fee
-            </span>
-          </div>
-
-          {/* Headline with 21st.dev Style Highlighter Effect */}
-          <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-[70px] font-extrabold text-charcoal-950 tracking-tight leading-[1.07] mb-6">
-            Turn messy Instagram DMs into{" "}
-            <span className="relative inline-block mt-1 sm:mt-0">
-              <span className="relative z-10 bg-gradient-to-r from-purple-800 via-indigo-700 to-purple-950 bg-clip-text text-transparent">
-                an effortless storefront.
-              </span>
-              {/* Organic Marker Highlight Sweep */}
-              <span className="absolute inset-x-0 bottom-1.5 sm:bottom-2 h-3 sm:h-4 bg-gradient-to-r from-purple-200/70 via-indigo-200/60 to-purple-300/60 -rotate-1 rounded-sm -z-0" />
-            </span>
-          </h1>
-
-          {/* Human, Clear Subtitle */}
-          <p className="text-base sm:text-xl text-charcoal-600 max-w-2xl mx-auto leading-relaxed mb-8 md:mb-10 font-normal">
-            Your customers pick flavors, sizes, delivery dates & dietary notes — then send clean,
-            paid orders straight to your WhatsApp. <strong className="text-charcoal-900 font-semibold">Ready in 5 minutes. No coding.</strong>
-          </p>
-
-          {/* Interactive Store Handle Claim Bar */}
-          <form
-            onSubmit={handleClaimStore}
-            className="max-w-xl mx-auto mb-5 p-1.5 bg-white/95 rounded-2xl md:rounded-full border border-stone-300/90 shadow-card hover:shadow-card-hover focus-within:border-purple-600 focus-within:ring-4 focus-within:ring-purple-100/80 transition-all flex flex-col md:flex-row items-center gap-2 backdrop-blur-sm"
-          >
-            <div className="flex items-center w-full px-4 py-2 md:py-1">
-              <span className="text-xs md:text-sm font-bold text-charcoal-400 select-none tracking-tight">
-                sellnest.store/
-              </span>
-              <input
-                type="text"
-                placeholder="yourbrand"
-                value={handleInput}
-                onChange={(e) =>
-                  setHandleInput(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
-                }
-                className="w-full bg-transparent text-sm md:text-base font-bold text-charcoal-900 placeholder:text-stone-300 focus:outline-none pl-1"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full md:w-auto shrink-0 flex items-center justify-center gap-2 bg-gradient-to-r from-purple-700 via-indigo-600 to-purple-800 hover:from-purple-800 hover:to-indigo-700 text-white font-extrabold text-xs md:text-sm px-6 py-3.5 rounded-xl md:rounded-full shadow-purple-glow hover:shadow-purple-glow-lg transition-all duration-200 cursor-pointer active:scale-[0.98]"
-            >
-              <span>Create your free store</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-
-          {/* Store Handle live validation hint */}
-          <div className="flex items-center justify-center gap-1.5 text-xs text-charcoal-500 mb-8">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>
-              {handleInput ? (
-                <>
-                  Claim <strong className="text-charcoal-800">sellnest.store/{handleInput}</strong> on sign up — we&apos;ll verify availability instantly.
-                </>
-              ) : (
-                "Free forever • Direct UPI payment • No credit card required"
-              )}
-            </span>
-          </div>
-
-          {/* Dual Action Buttons */}
-          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 mb-10">
-            <a
-              href="/signup"
-              className="inline-flex items-center gap-2 bg-charcoal-900 hover:bg-black text-white text-sm font-bold px-6 py-3.5 rounded-full shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
-            >
-              <span>Get started for free</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-
-            <button
-              type="button"
-              onClick={onScrollToDemo}
-              className="inline-flex items-center gap-2 bg-white/95 hover:bg-stone-50 text-charcoal-800 text-sm font-bold px-6 py-3.5 rounded-full border border-stone-300 shadow-sm hover:border-stone-400 transition-all cursor-pointer"
-            >
-              <Eye className="w-4 h-4 text-purple-700" />
-              <span>Explore live demo store</span>
-            </button>
-          </div>
-
-          {/* 4 Core Pillars */}
-          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8 text-xs sm:text-sm font-semibold text-charcoal-600">
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              ₹0/month Free Tier
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              0% Transaction Commission
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              Direct WhatsApp Orders
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              UPI QR Code Included
-            </span>
-          </div>
-        </div>
-
-        {/* ========================================================= */}
         {/* SHOWCASE HERO: HYBRID BENTO + PHOTOREALISTIC IPHONE PRO */}
         {/* ========================================================= */}
-        <div className="mt-14 md:mt-20 max-w-6xl mx-auto">
+        <div className="max-w-6xl mx-auto">
           {/* Section Subtitle */}
           <div className="text-center mb-6">
             <span className="text-[11px] font-black uppercase tracking-widest text-purple-700 bg-purple-50 px-3 py-1 rounded-full border border-purple-200">
