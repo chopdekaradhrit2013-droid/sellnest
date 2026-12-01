@@ -4,19 +4,11 @@
  * Do not hardcode account details elsewhere in the application.
  */
 
-export interface BankDetails {
-  accountName: string;
-  accountNumber: string;
-  ifscCode: string;
-  bankName: string;
-  branchName?: string;
-}
-
 export interface PaymentConfig {
   paymentMethod: string;
   upiId: string;
+  payeeName: string;
   upiQrCodeUrl?: string;
-  bankDetails: BankDetails;
   paymentInstructions: string[];
   supportEmail: string;
   processingPromiseHours: number;
@@ -24,33 +16,26 @@ export interface PaymentConfig {
 }
 
 export const PAYMENT_CONFIG: PaymentConfig = {
-  // Configurable payment method label
-  paymentMethod:
-    process.env.NEXT_PUBLIC_PAYMENT_METHOD || "UPI / Direct Bank Transfer (IMPS/NEFT)",
+  // Configurable payment method label (UPI-only)
+  paymentMethod: process.env.NEXT_PUBLIC_PAYMENT_METHOD || "UPI Payment",
 
-  // Configurable UPI ID
-  upiId: process.env.NEXT_PUBLIC_PAYMENT_UPI_ID || "sellnest@upi",
+  // Official SellNest UPI Wallet ID
+  upiId: process.env.NEXT_PUBLIC_PAYMENT_UPI_ID || "chopdekaradhrit@fam",
 
-  // Configurable Bank Details
-  bankDetails: {
-    accountName:
-      process.env.NEXT_PUBLIC_PAYMENT_ACCOUNT_NAME ||
-      process.env.PAYMENT_ACCOUNT_NAME ||
-      "SellNest Platforms Pvt Ltd",
-    accountNumber: process.env.PAYMENT_ACCOUNT_NUMBER || "50200084920194",
-    ifscCode: process.env.PAYMENT_IFSC || "HDFC0001234",
-    bankName: process.env.PAYMENT_BANK_NAME || "HDFC Bank",
-    branchName: process.env.PAYMENT_BRANCH_NAME || "Indiranagar, Bengaluru",
-  },
+  // Payee display name shown in UPI apps
+  payeeName:
+    process.env.NEXT_PUBLIC_PAYMENT_ACCOUNT_NAME ||
+    process.env.PAYMENT_ACCOUNT_NAME ||
+    "SellNest",
 
-  // Step-by-step payment instructions
+  // Step-by-step UPI payment instructions
   paymentInstructions: [
-    "Open your preferred UPI app (Google Pay, PhonePe, Paytm, BHIM) or Net Banking portal.",
-    "Transfer the exact plan amount to the official SellNest UPI ID or Bank Account provided.",
-    "Copy or screenshot the 12-digit UTR (Unique Transaction Reference) / Bank Reference Number.",
-    "Fill in your transaction reference and payment date in the verification form below.",
+    "Open any UPI app (Google Pay, PhonePe, Paytm, FamPay, BHIM, CRED) or tap the 1-Click UPI button.",
+    "Send the exact plan amount to the official SellNest UPI ID (chopdekaradhrit@fam).",
+    "Copy or screenshot the 12-digit UPI Transaction ID / UTR from your payment confirmation screen.",
+    "Enter your UTR / Transaction Reference and payment date in the verification form below.",
     "Attach an optional payment screenshot to accelerate manual verification.",
-    "Our admin team will verify your transaction against bank records and activate your plan within 24 hours.",
+    "Our admin team will verify your UPI transaction and activate your plan within 24 hours.",
   ],
 
   // Configurable support contact
@@ -88,8 +73,8 @@ export function getUpiPaymentUri(
   customUpiId?: string,
   customPayeeName?: string
 ): string {
-  const pa = (customUpiId || PAYMENT_CONFIG.upiId || "sellnest@upi").trim();
-  const pn = (customPayeeName || PAYMENT_CONFIG.bankDetails.accountName || "SellNest Platforms").trim();
+  const pa = (customUpiId || PAYMENT_CONFIG.upiId || "chopdekaradhrit@fam").trim();
+  const pn = (customPayeeName || PAYMENT_CONFIG.payeeName || "SellNest").trim();
   const tn = customNote || `SellNest ${planName} Plan`;
   const safeAmount = typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : 0;
   const formattedAmount = Number.isInteger(safeAmount) ? safeAmount.toString() : safeAmount.toFixed(2);

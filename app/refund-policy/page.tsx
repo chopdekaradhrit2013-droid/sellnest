@@ -121,7 +121,7 @@ export default function RefundPolicyPage() {
               <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 text-xs flex items-center gap-2.5">
                 <Clock className="w-4 h-4 text-purple-700 shrink-0" />
                 <span>
-                  Approved subscription refunds are processed within <strong>5 to 7 business days</strong> directly back to the original UPI VPA or bank account from which payment was received.
+                  Approved subscription refunds are processed within <strong>5 to 7 business days</strong> directly back to the original UPI VPA from which payment was received.
                 </span>
               </div>
             </div>

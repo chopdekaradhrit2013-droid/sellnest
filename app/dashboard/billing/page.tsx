@@ -620,7 +620,7 @@ export default function BillingPage() {
                     )}
 
                     <span className="text-[11px] text-stone-400 block mt-1">
-                      Verified payment via UPI / Bank Transfer
+                      Verified payment via UPI
                     </span>
                     {p.priceMonthly > 0 && (
                       <div className="flex items-center gap-1.5 mt-2">
@@ -1137,7 +1137,8 @@ export default function BillingPage() {
                         Scan with Google Pay, PhonePe, Paytm, BHIM or any UPI App
                       </p>
                       <p className="text-[11px] text-charcoal-500 mt-0.5">
-                        Payee: <strong className="text-charcoal-800">{PAYMENT_CONFIG.bankDetails.accountName}</strong>
+                        Payee: <strong className="text-charcoal-800">{PAYMENT_CONFIG.payeeName}</strong> &bull; UPI Wallet:{" "}
+                        <span className="font-mono font-semibold text-charcoal-700">{PAYMENT_CONFIG.upiId}</span>
                       </p>
                     </div>
 
@@ -1152,6 +1153,9 @@ export default function BillingPage() {
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200">
                           Paytm
                         </span>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          FamPay
+                        </span>
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
                           BHIM UPI
                         </span>
@@ -1160,13 +1164,13 @@ export default function BillingPage() {
                         </span>
                       </div>
 
-                    {/* Manual Details & Bank Accordion */}
+                    {/* Manual UPI Copy Box */}
                     <div className="pt-2 border-t border-stone-200/70 space-y-2.5">
                       {/* Copy UPI ID */}
                       <div className="flex items-center justify-between p-2.5 rounded-xl bg-white border border-stone-200">
                         <div>
                           <span className="text-[10px] uppercase font-bold text-charcoal-400 block">
-                            SellNest UPI ID (VPA)
+                            Official SellNest UPI ID (UPI Wallet Only)
                           </span>
                           <span className="font-mono font-bold text-charcoal-900 text-xs">
                             {PAYMENT_CONFIG.upiId}
@@ -1185,42 +1189,6 @@ export default function BillingPage() {
                           <span>{copiedKey === "upi" ? "Copied" : "Copy UPI ID"}</span>
                         </button>
                       </div>
-
-                      {/* Direct Bank Transfer Details Accordion */}
-                      <details className="group text-xs">
-                        <summary className="cursor-pointer text-purple-700 font-semibold hover:text-purple-900 select-none py-1 flex items-center justify-between">
-                          <span>Pay via Direct Bank Transfer (NEFT / IMPS)?</span>
-                          <span className="text-[10px] text-charcoal-400 group-open:rotate-180 transition-transform">
-                            &#9660;
-                          </span>
-                        </summary>
-                        <div className="mt-2 p-3 rounded-xl bg-white border border-stone-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-charcoal-700">
-                          <div>
-                            <span className="text-charcoal-400">Account Name:</span>{" "}
-                            <span className="font-semibold text-charcoal-900 block">
-                              {PAYMENT_CONFIG.bankDetails.accountName}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-charcoal-400">Bank:</span>{" "}
-                            <span className="font-semibold text-charcoal-900 block">
-                              {PAYMENT_CONFIG.bankDetails.bankName}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-charcoal-400">Account #:</span>{" "}
-                            <span className="font-mono font-bold text-charcoal-900 block">
-                              {PAYMENT_CONFIG.bankDetails.accountNumber}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-charcoal-400">IFSC Code:</span>{" "}
-                            <span className="font-mono font-bold text-charcoal-900 block">
-                              {PAYMENT_CONFIG.bankDetails.ifscCode}
-                            </span>
-                          </div>
-                        </div>
-                      </details>
                     </div>
                   </div>
 
@@ -1228,9 +1196,9 @@ export default function BillingPage() {
                   <div className="bg-amber-50/70 p-3 rounded-xl border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
                     <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                     <div>
-                      <p className="font-bold">Next: Submit your 12-digit UTR below</p>
+                      <p className="font-bold">Next: Submit your 12-digit UPI UTR below</p>
                       <p className="opacity-90">
-                        After transferring ₹{targetUpgradePrice}, copy the 12-digit UTR / Reference number from your payment app screen and paste it into Step 2 below. Plans are activated within {PAYMENT_CONFIG.processingPromiseHours} hours.
+                        After paying ₹{targetUpgradePrice} to <span className="font-mono font-bold">{PAYMENT_CONFIG.upiId}</span>, copy the 12-digit UPI Transaction ID / UTR from your payment app screen and paste it into Step 2 below. Plans are activated within {PAYMENT_CONFIG.processingPromiseHours} hours.
                       </p>
                     </div>
                   </div>

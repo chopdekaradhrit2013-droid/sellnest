@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
       seller_email: resolvedSellerEmail,
       target_plan_id: targetPlanId as PlanId,
       billing_cycle: billingCycle === "yearly" ? "yearly" : "monthly",
-      payment_method: paymentMethod || "UPI / Direct Bank Transfer",
+      payment_method: paymentMethod || "UPI Payment",
       transaction_reference: transactionReference.trim(),
       payment_date: paymentDate || new Date().toISOString().split("T")[0],
       payment_proof_url: safeProofUrl,

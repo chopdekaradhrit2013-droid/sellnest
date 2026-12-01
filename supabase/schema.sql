@@ -254,7 +254,7 @@ create table if not exists public.platform_settings (
   maintenance_mode boolean default false not null,
   plan_pricing jsonb default '{"free": 0, "starter": 99, "pro": 199}'::jsonb not null,
   plan_limits jsonb default '{"free": 10, "starter": 100, "pro": null}'::jsonb not null,
-  payment_instructions jsonb default '["Open your preferred UPI app or Net Banking", "Transfer the exact plan amount to the official SellNest account", "Submit your 12-digit UTR reference number for manual verification"]'::jsonb not null,
+  payment_instructions jsonb default '["Open any UPI app (Google Pay, PhonePe, Paytm, FamPay, BHIM, CRED)", "Transfer the exact plan amount to chopdekaradhrit@fam", "Submit your 12-digit UPI UTR reference number for manual verification"]'::jsonb not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
   updated_by text
 );

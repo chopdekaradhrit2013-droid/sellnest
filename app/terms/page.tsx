@@ -155,7 +155,7 @@ export default function TermsOfServicePage() {
               <li><strong>Pro Plan (₹199/month)</strong>: Unlimited products, priority support, lowest platform overhead, custom domain readiness.</li>
             </ul>
             <p>
-              Plan upgrades operate via a <strong>Manual Payment Verification Workflow</strong>. Sellers transfer the exact plan amount via UPI or direct bank transfer and submit their 12-digit UTR reference. Plan entitlements are activated within 24 hours following administrator review.
+              Plan upgrades operate via a <strong>Manual UPI Verification Workflow</strong>. Sellers transfer the exact plan amount via UPI to our official UPI wallet and submit their 12-digit UTR reference. Plan entitlements are activated within 24 hours following administrator review.
             </p>
           </section>
 
