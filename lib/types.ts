@@ -10,11 +10,22 @@ export type StoreTheme =
 
 export type StoreFont = "sans" | "serif" | "display" | "playful";
 
+export interface ComponentCustomConfig {
+  headline?: string;
+  subheadline?: string;
+  ctaText?: string;
+  badgeText?: string;
+  secondaryText?: string;
+  address?: string;
+  hours?: string;
+}
+
 export interface StoreSocialLinks {
   instagram?: string;
   facebook?: string;
   twitter?: string;
   website?: string;
+  component_configs?: Record<string, ComponentCustomConfig>;
 }
 
 export interface StoreCustomization {

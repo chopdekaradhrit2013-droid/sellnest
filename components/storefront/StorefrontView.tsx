@@ -352,6 +352,7 @@ export default function StorefrontView({
       {/* 3. HERO / BANNER SECTION (21st.dev Dynamic Hero or Standard Theme Hero) */}
       {store.selected_hero && store.selected_hero !== "default" ? (
         <Dynamic21stRenderer
+          slot="hero"
           heroId={store.selected_hero}
           installedComponents={[]}
           store={store}
@@ -359,6 +360,15 @@ export default function StorefrontView({
           primaryColor={primaryColor}
           secondaryColor={secondaryColor}
           isPreview={isPreview}
+          cartItemCount={cartItemCount}
+          cartSubtotal={subtotal}
+          onAddToCart={addToCart}
+          onOpenCart={() => setIsCartOpen(true)}
+          onFilterDietary={(v) => setEgglessOnly(v)}
+          onJumpToProducts={() => {
+            const el = document.getElementById("all-products");
+            el?.scrollIntoView({ behavior: "smooth" });
+          }}
         />
       ) : (
         <section className={`relative overflow-hidden transition-all ${s.heroStyle}`}>
@@ -429,6 +439,7 @@ export default function StorefrontView({
       {/* 21st.dev INSTALLED WIDGETS & SECTIONS */}
       {store.installed_components && store.installed_components.length > 0 && (
         <Dynamic21stRenderer
+          slot="body"
           heroId="none"
           installedComponents={store.installed_components}
           store={store}
@@ -436,6 +447,15 @@ export default function StorefrontView({
           primaryColor={primaryColor}
           secondaryColor={secondaryColor}
           isPreview={isPreview}
+          cartItemCount={cartItemCount}
+          cartSubtotal={subtotal}
+          onAddToCart={addToCart}
+          onOpenCart={() => setIsCartOpen(true)}
+          onFilterDietary={(v) => setEgglessOnly(v)}
+          onJumpToProducts={() => {
+            const el = document.getElementById("all-products");
+            el?.scrollIntoView({ behavior: "smooth" });
+          }}
         />
       )}
 
@@ -899,6 +919,30 @@ export default function StorefrontView({
           </div>
         </div>
       </section>
+
+      {/* 21st.dev CUSTOM FOOTER SECTIONS */}
+      {store.installed_components &&
+        store.installed_components.some((id) => id.startsWith("footer-")) && (
+          <Dynamic21stRenderer
+            slot="footer"
+            heroId="none"
+            installedComponents={store.installed_components}
+            store={store}
+            products={products}
+            primaryColor={primaryColor}
+            secondaryColor={secondaryColor}
+            isPreview={isPreview}
+            cartItemCount={cartItemCount}
+            cartSubtotal={subtotal}
+            onAddToCart={addToCart}
+            onOpenCart={() => setIsCartOpen(true)}
+            onFilterDietary={(v) => setEgglessOnly(v)}
+            onJumpToProducts={() => {
+              const el = document.getElementById("all-products");
+              el?.scrollIntoView({ behavior: "smooth" });
+            }}
+          />
+        )}
 
       {/* 8. FOOTER */}
       <footer className="border-t border-zinc-200 bg-white py-8 px-4 text-center">

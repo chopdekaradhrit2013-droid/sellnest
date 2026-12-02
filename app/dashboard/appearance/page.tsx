@@ -1131,7 +1131,7 @@ export default function StoreAppearanceBuilderPage() {
               </div>
             )}
 
-            {/* TAB 5: 21ST.DEV COMPONENTS CATALOG */}
+            {/* TAB 5: NO-CODE STOREFRONT BLOCKS BUILDER */}
             {activeTab === "components" && (
               <ComponentLibrary21st
                 selectedHero={selectedHero}
@@ -1146,8 +1146,25 @@ export default function StoreAppearanceBuilderPage() {
                   );
                   markDirty();
                 }}
+                onReorderComponents={(nextOrder) => {
+                  setInstalledComponents(nextOrder);
+                  markDirty();
+                }}
                 onInstallPack={(packIds) => {
                   setInstalledComponents((prev) => Array.from(new Set([...prev, ...packIds])));
+                  markDirty();
+                }}
+                componentConfigs={socialLinks.component_configs || {}}
+                onUpdateComponentConfig={(componentId, cfg) => {
+                  setSocialLinks((prev) => {
+                    const nextConfigs = { ...(prev.component_configs || {}) };
+                    if (!cfg) {
+                      delete nextConfigs[componentId];
+                    } else {
+                      nextConfigs[componentId] = cfg;
+                    }
+                    return { ...prev, component_configs: nextConfigs };
+                  });
                   markDirty();
                 }}
                 currentPlanId={plan?.id || "free"}
