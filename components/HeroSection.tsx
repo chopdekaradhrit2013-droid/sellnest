@@ -10,6 +10,7 @@ import {
   Star,
 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
+import { ContainerScroll } from "@/components/ui/container-scroll-animation";
 
 interface HeroSectionProps {
   onOpenCreateStore: (handle?: string) => void;
@@ -107,39 +108,44 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* ========================================================= */}
-        {/* SHOWCASE HERO: HYBRID BENTO + PHOTOREALISTIC IPHONE PRO */}
+        {/* SHOWCASE HERO: CONTAINER SCROLL + IPHONE PRO SIMULATOR    */}
         {/* ========================================================= */}
         <div className="max-w-6xl mx-auto">
-          {/* Section Subtitle */}
-          <div className="text-center mb-6">
-            <span className="text-[11px] font-black uppercase tracking-widest text-purple-700 bg-purple-50 px-3 py-1 rounded-full border border-purple-200">
-              Interactive Store Experience
-            </span>
-            <h3 className="text-xl sm:text-2xl font-extrabold text-charcoal-900 mt-2">
-              See what your customers see in 20 seconds
-            </h3>
-            <p className="text-xs sm:text-sm text-charcoal-500 mt-1">
-              Tap the cake sizes and dietary chips below to test the live store preview!
-            </p>
-          </div>
-
-          {/* Toast Notification Simulation */}
-          {orderSimulated && (
-            <div className="max-w-md mx-auto mb-6 p-4 rounded-2xl bg-emerald-600 text-white shadow-xl shadow-emerald-600/20 flex items-start gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
-              <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-                <MessageCircle className="w-4 h-4 text-white" />
-              </div>
-              <div className="flex-1 text-xs leading-relaxed">
-                <p className="font-bold">✨ WhatsApp Message Prepared!</p>
-                <p className="opacity-90 mt-0.5">
-                  &ldquo;Hi Chef! I want to order {selectedVariant} Belgian Truffle Cake ({selectedDiet === "eggless" ? "Eggless 🌱" : "Regular"}) for Tomorrow 4 PM. Custom note: &apos;Happy Birthday!&apos;. Total ₹{price}&rdquo;
+          <ContainerScroll
+            titleComponent={
+              <div className="text-center space-y-2">
+                <span className="inline-block text-[11px] font-black uppercase tracking-widest text-purple-700 bg-purple-50 px-3 py-1 rounded-full border border-purple-200">
+                  Interactive Store Experience
+                </span>
+                <h3 className="text-2xl sm:text-4xl font-extrabold text-charcoal-950 tracking-tight">
+                  See what your customers see{" "}
+                  <span className="font-serif italic font-normal text-purple-800">
+                    in 20 seconds
+                  </span>
+                </h3>
+                <p className="text-xs sm:text-sm text-charcoal-500 mt-1 max-w-xl mx-auto">
+                  Tap the cake sizes and dietary chips inside the live preview below — test how clean WhatsApp + UPI ordering feels.
                 </p>
               </div>
-            </div>
-          )}
+            }
+          >
+            {/* Toast Notification Simulation */}
+            {orderSimulated && (
+              <div className="max-w-md mx-auto mb-6 p-4 rounded-2xl bg-emerald-600 text-white shadow-xl shadow-emerald-600/20 flex items-start gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
+                <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-4 h-4 text-white" />
+                </div>
+                <div className="flex-1 text-xs leading-relaxed">
+                  <p className="font-bold">✨ WhatsApp Message Prepared!</p>
+                  <p className="opacity-90 mt-0.5">
+                    &ldquo;Hi Chef! I want to order {selectedVariant} Belgian Truffle Cake ({selectedDiet === "eggless" ? "Eggless 🌱" : "Regular"}) for Tomorrow 4 PM. Custom note: &apos;Happy Birthday!&apos;. Total ₹{price}&rdquo;
+                  </p>
+                </div>
+              </div>
+            )}
 
-          {/* Grid Layout: Left Card + Center Simulator + Right Card */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            {/* Grid Layout: Left Card + Center Simulator + Right Card */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             {/* LEFT BENTO TILE: WhatsApp Push Notification & Order Queue */}
             <div className="lg:col-span-3 space-y-4 order-2 lg:order-1">
               {/* WhatsApp Push Notification */}
@@ -342,7 +348,7 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                     Direct Payment
                   </span>
                   <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
-                    Instant Bank Transfer
+                    Instant UPI Pay
                   </span>
                 </div>
 
@@ -382,7 +388,8 @@ export function HeroSection({ onOpenCreateStore, onScrollToDemo }: HeroSectionPr
                 </div>
               </div>
             </div>
-          </div>
+            </div>
+          </ContainerScroll>
         </div>
 
         {/* ========================================================= */}
