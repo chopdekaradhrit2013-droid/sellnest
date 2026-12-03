@@ -371,7 +371,7 @@ export default function StorefrontView({
           }}
         />
       ) : (
-        <section className={`relative overflow-hidden transition-all ${s.heroStyle}`}>
+        <section className={`relative overflow-hidden transition-[color,background-color,border-color,box-shadow,transform] ${s.heroStyle}`}>
           {store.banner_url && (
             <div className="absolute inset-0 z-0">
               <img
@@ -565,7 +565,7 @@ export default function StorefrontView({
                     ) : (
                       <button
                         onClick={(e) => addToCart(prod.id, e)}
-                        className={`px-3 py-1.5 text-xs font-semibold transition-all shadow-xs text-white flex items-center gap-1 ${s.buttonRadius}`}
+                        className={`px-3 py-1.5 text-xs font-semibold transition-[color,background-color,border-color,box-shadow,transform] shadow-xs text-white flex items-center gap-1 ${s.buttonRadius}`}
                         style={{ backgroundColor: primaryColor }}
                       >
                         {justAddedId === prod.id ? (
@@ -960,7 +960,7 @@ export default function StorefrontView({
                 href="/?ref=storefront_badge"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200/80 font-medium text-[11px] transition-all hover:scale-105 shadow-2xs group"
+                className="inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200/80 font-medium text-[11px] transition-[color,background-color,border-color,box-shadow,transform] hover:scale-105 shadow-2xs group"
               >
                 <Sparkles className="w-3 h-3 text-purple-600 transition-transform group-hover:rotate-12" />
                 <span>Powered by <strong>SellNest</strong> &bull; Start your free store &rarr;</span>
