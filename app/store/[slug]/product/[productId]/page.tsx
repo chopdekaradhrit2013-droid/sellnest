@@ -422,42 +422,73 @@ export default function ProductDetailPage() {
                 {product.name}
               </h1>
 
-              <div className="mt-4 flex items-baseline gap-3">
+              <div className="mt-4 flex flex-wrap items-baseline gap-3">
                 <span className="text-3xl font-extrabold text-zinc-950">
                   {formatINR(activePrice)}
                 </span>
                 {selectedVariant && (
-                  <span className="text-xs font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200">
+                  <span className="text-xs font-semibold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-md border border-purple-200">
                     {selectedVariant}
+                    {(() => {
+                      const matched = product.variants?.find((v) => v.name === selectedVariant);
+                      return matched?.description ? ` • ${matched.description}` : "";
+                    })()}
                   </span>
                 )}
                 <span className="text-xs text-zinc-500">Taxes included • Freshly prepared</span>
               </div>
             </div>
 
-            {/* Product Sizes / Variants Selection */}
+            {/* Product Options / Variants Selection */}
             {product.variants && product.variants.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-zinc-100">
+              <div className="space-y-2.5 pt-2 border-t border-zinc-100">
                 <label className="text-xs font-bold uppercase tracking-wider text-zinc-500 block">
-                  Select Size / Portion:
+                  {product.variants[0]?.groupLabel || "Select Option"}:
                 </label>
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {product.variants.map((v) => {
                     const isSel = (selectedVariant || product.variants![0].name) === v.name;
+                    const outOfStock = v.in_stock === false;
                     return (
                       <button
                         key={v.id || v.name}
                         type="button"
+                        disabled={outOfStock}
                         onClick={() => setSelectedVariant(v.name)}
-                        className={`py-2 px-3.5 rounded-xl border text-xs font-bold transition-all ${
-                          isSel
+                        className={`p-2.5 px-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                          outOfStock
+                            ? "bg-zinc-50 text-zinc-400 border-zinc-200 opacity-60 cursor-not-allowed line-through"
+                            : isSel
                             ? "bg-purple-600 text-white border-purple-600 shadow-2xs"
                             : "bg-white text-zinc-800 border-zinc-200 hover:border-zinc-300"
                         }`}
                       >
-                        <span>{v.name}</span>
-                        <span className={`ml-1.5 font-normal text-[11px] ${isSel ? "text-purple-100" : "text-zinc-500"}`}>
-                          ({formatINR(v.price)})
+                        <div className="min-w-0">
+                          <span className="text-xs font-bold block">{v.name}</span>
+                          {v.description && (
+                            <span
+                              className={`text-[11px] block truncate ${
+                                outOfStock
+                                  ? "text-zinc-400"
+                                  : isSel
+                                  ? "text-purple-100"
+                                  : "text-zinc-500"
+                              }`}
+                            >
+                              {v.description}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`text-xs font-bold shrink-0 ${
+                            outOfStock
+                              ? "text-rose-500 no-underline"
+                              : isSel
+                              ? "text-white"
+                              : "text-zinc-700"
+                          }`}
+                        >
+                          {outOfStock ? "Out" : formatINR(v.price)}
                         </span>
                       </button>
                     );

@@ -79,7 +79,9 @@ export interface Store {
 
 export interface ProductVariant {
   id: string;
-  name: string; // e.g. "500g", "1kg", "Box of 6"
+  name: string; // e.g. "Small", "Regular", "Large", "XS", "500g"
+  description?: string; // e.g. "500g • Serves 4-5", "Chest 38\""
+  groupLabel?: string; // e.g. "Select Size & Weight", "Apparel Size"
   price: number;
   in_stock?: boolean;
 }

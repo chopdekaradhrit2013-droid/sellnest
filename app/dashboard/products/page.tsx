@@ -22,9 +22,13 @@ import {
   updateProduct,
   deleteProduct,
 } from "@/lib/dashboardService";
-import { Product } from "@/lib/types";
+import { Product, ProductVariant } from "@/lib/types";
 import { formatINR } from "@/lib/utils";
 import { canAddProduct } from "@/lib/plans";
+import {
+  PRODUCT_OPTION_TEMPLATES,
+  buildVariantsFromTemplate,
+} from "@/lib/productOptionTemplates";
 
 export default function ProductsPage() {
   const { store, plan, loading: storeLoading, searchQuery: globalSearchQuery } = useDashboard();
@@ -56,7 +60,8 @@ export default function ProductsPage() {
   const [isActive, setIsActive] = useState(true);
   const [isEggless, setIsEggless] = useState(false);
   const [isSoldOut, setIsSoldOut] = useState(false);
-  const [variants, setVariants] = useState<Array<{ id: string; name: string; price: number }>>([]);
+  const [optionGroupLabel, setOptionGroupLabel] = useState("Select Option");
+  const [variants, setVariants] = useState<ProductVariant[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -102,6 +107,7 @@ export default function ProductsPage() {
     setIsActive(true);
     setIsEggless(false);
     setIsSoldOut(false);
+    setOptionGroupLabel("Select Option");
     setVariants([]);
     setIsModalOpen(true);
     setActionError(null);
@@ -119,7 +125,15 @@ export default function ProductsPage() {
     setIsActive(prod.is_active);
     setIsEggless(prod.is_eggless || false);
     setIsSoldOut(prod.is_sold_out || false);
-    setVariants(prod.variants || []);
+    const existingVars = prod.variants || [];
+    setOptionGroupLabel(existingVars[0]?.groupLabel || "Select Option");
+    setVariants(
+      existingVars.map((v) => ({
+        ...v,
+        description: v.description || "",
+        in_stock: v.in_stock !== false,
+      }))
+    );
     setIsModalOpen(true);
     setActionError(null);
   };
@@ -152,15 +166,31 @@ export default function ProductsPage() {
     }
   };
 
-  // Add / Remove Variant Row in Modal
+  // Apply a suggested template (Cake Sizes, Clothing XS-XXL, Weights, etc.)
+  const handleApplyOptionTemplate = (templateId: string) => {
+    const base = parseFloat(price);
+    const built = buildVariantsFromTemplate(
+      templateId,
+      !isNaN(base) && base > 0 ? base : undefined
+    );
+    if (!built) return;
+    setOptionGroupLabel(built.groupLabel);
+    setVariants(built.variants);
+    setActionError(null);
+  };
+
+  // Add / Remove Custom Option Row in Modal
   const handleAddVariantRow = () => {
-    const defaultPrice = parseFloat(price) || 200;
+    const defaultPrice = parseFloat(price) || 299;
     setVariants((prev) => [
       ...prev,
       {
-        id: "var-" + Date.now(),
-        name: prev.length === 0 ? "500g" : prev.length === 1 ? "1kg" : "Large Box",
+        id: "var-" + Date.now() + "-" + prev.length,
+        name: prev.length === 0 ? "Small" : prev.length === 1 ? "Regular" : `Option ${prev.length + 1}`,
+        description: "",
+        groupLabel: optionGroupLabel.trim() || "Select Option",
         price: defaultPrice,
+        in_stock: true,
       },
     ]);
   };
@@ -169,7 +199,11 @@ export default function ProductsPage() {
     setVariants((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleUpdateVariant = (index: number, field: "name" | "price", val: any) => {
+  const handleUpdateVariant = (
+    index: number,
+    field: "name" | "description" | "price" | "in_stock",
+    val: any
+  ) => {
     setVariants((prev) => {
       const copy = [...prev];
       copy[index] = { ...copy[index], [field]: val };
@@ -209,7 +243,15 @@ export default function ProductsPage() {
     setSubmitting(true);
     setActionError(null);
 
-    const validVariants = variants.map((v) => ({ ...v, name: v.name.trim(), price: Number(v.price) }));
+    const cleanGroupLabel = optionGroupLabel.trim() || "Select Option";
+    const validVariants: ProductVariant[] = variants.map((v) => ({
+      ...v,
+      name: v.name.trim(),
+      description: v.description?.trim() || undefined,
+      groupLabel: cleanGroupLabel,
+      price: Number(v.price),
+      in_stock: v.in_stock !== false,
+    }));
 
     try {
       if (editingProduct) {
@@ -555,7 +597,8 @@ export default function ProductsPage() {
                     </span>
                     {prod.variants && prod.variants.length > 0 && (
                       <span className="text-[10px] font-bold text-stone-600 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200">
-                        {prod.variants.length} Sizes
+                        {prod.variants.length} Options ({prod.variants.slice(0, 3).map((v) => v.name).join(" • ")}
+                        {prod.variants.length > 3 ? "…" : ""})
                       </span>
                     )}
                   </div>
@@ -792,59 +835,139 @@ export default function ProductsPage() {
                 </div>
               </div>
 
-              {/* Product Sizes & Variants Builder */}
-              <div className="pt-2 border-t border-stone-100 space-y-2">
-                <div className="flex items-center justify-between">
+              {/* Product Options & Templates Builder */}
+              <div className="pt-3 border-t border-stone-100 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <label className="font-semibold text-charcoal-800 text-xs block">
-                      Product Sizes / Portions (Optional)
+                      Product Options &amp; Variants (Optional)
                     </label>
-                    <span className="text-[10px] text-stone-400">
-                      e.g. 500g, 1kg, Box of 6 with custom prices
+                    <span className="text-[10px] text-stone-500">
+                      Pick a quick template (Cake Sizes, Clothing XS–XXL, etc.) or create your own custom options with weight/fit descriptions.
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleAddVariantRow}
-                    className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 font-bold text-xs flex items-center gap-1 border border-purple-200 transition-colors"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Add Size</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {variants.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setVariants([])}
+                        className="px-2 py-1 rounded-lg text-[11px] font-semibold text-stone-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                      >
+                        Clear All
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddVariantRow}
+                      className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 font-bold text-xs flex items-center gap-1 border border-purple-200 transition-colors"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Custom Option</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Suggested Quick Templates */}
+                <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200/80 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block">
+                    Suggested Templates (1-Click Fill):
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRODUCT_OPTION_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => handleApplyOptionTemplate(tpl.id)}
+                        title={tpl.hint}
+                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-purple-50 hover:text-purple-800 hover:border-purple-300 border border-stone-200 text-[11px] font-semibold text-charcoal-700 transition-colors shadow-2xs"
+                      >
+                        {tpl.shortLabel}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {variants.length > 0 && (
-                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                    {variants.map((v, idx) => (
-                      <div key={v.id || idx} className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          placeholder="e.g. 500g / 1kg"
-                          value={v.name}
-                          onChange={(e) => handleUpdateVariant(idx, "name", e.target.value)}
-                          className="flex-1 px-3 py-1.5 rounded-lg border border-stone-300 text-xs focus:outline-none focus:border-purple-600"
-                        />
-                        <div className="w-24 relative">
-                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 text-xs font-bold">₹</span>
+                  <div className="space-y-2.5">
+                    {/* Option Group Title */}
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block mb-1">
+                        Option Heading Shown to Customers
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Select Size & Weight, Choose Apparel Size, Pack Size"
+                        value={optionGroupLabel}
+                        onChange={(e) => setOptionGroupLabel(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium focus:outline-none focus:border-purple-600"
+                      />
+                    </div>
+
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      {variants.map((v, idx) => (
+                        <div
+                          key={v.id || idx}
+                          className="p-2.5 rounded-xl bg-stone-50/80 border border-stone-200 space-y-1.5"
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              placeholder="Option (e.g. Small, M, 500g)"
+                              value={v.name}
+                              onChange={(e) => handleUpdateVariant(idx, "name", e.target.value)}
+                              className="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 text-xs font-semibold focus:outline-none focus:border-purple-600"
+                            />
+                            <div className="w-24 relative">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 text-xs font-bold">
+                                ₹
+                              </span>
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="Price"
+                                value={v.price}
+                                onChange={(e) =>
+                                  handleUpdateVariant(idx, "price", parseFloat(e.target.value) || 0)
+                                }
+                                className="w-full pl-6 pr-2 py-1.5 rounded-lg bg-white border border-stone-300 text-xs font-bold focus:outline-none focus:border-purple-600"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateVariant(idx, "in_stock", v.in_stock === false)
+                              }
+                              className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition-colors shrink-0 ${
+                                v.in_stock === false
+                                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              }`}
+                              title="Toggle option stock"
+                            >
+                              {v.in_stock === false ? "Out" : "In Stock"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveVariantRow(idx)}
+                              className="p-1.5 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Remove option"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
                           <input
-                            type="number"
-                            min="0"
-                            placeholder="Price"
-                            value={v.price}
-                            onChange={(e) => handleUpdateVariant(idx, "price", parseFloat(e.target.value) || 0)}
-                            className="w-full pl-6 pr-2 py-1.5 rounded-lg border border-stone-300 text-xs font-bold focus:outline-none focus:border-purple-600"
+                            type="text"
+                            placeholder="Description / Weight / Fit (e.g. 500g • Serves 4–5 or Chest 38&quot;)"
+                            value={v.description || ""}
+                            onChange={(e) =>
+                              handleUpdateVariant(idx, "description", e.target.value)
+                            }
+                            className="w-full px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-[11px] text-charcoal-700 placeholder:text-stone-400 focus:outline-none focus:border-purple-500"
                           />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveVariantRow(idx)}
-                          className="p-1.5 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                          title="Remove size"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

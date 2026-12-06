@@ -52,6 +52,7 @@ export default function StorefrontView({
   const secondaryColor = store.secondary_color || theme.defaultSecondary;
   const storeSlug = (store.slug || "demo").toLowerCase();
   const storageCartKey = `sellnest_cart_${storeSlug}`;
+  const storageVariantKey = `sellnest_cart_variants_${storeSlug}`;
 
   // Search, Filters & Sorting
   const [selectedCategory, setSelectedCategory] = useState("all");
@@ -59,8 +60,10 @@ export default function StorefrontView({
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc" | "name">("featured");
 
-  // Cart state persisted independently per store
+  // Cart & selected option state persisted independently per store
   const [cart, setCart] = useState<{ [productId: string]: number }>({});
+  const [cartVariants, setCartVariants] = useState<{ [productId: string]: string }>({});
+  const [optionPickerProduct, setOptionPickerProduct] = useState<Product | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartLoaded, setCartLoaded] = useState(false);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
@@ -83,22 +86,30 @@ export default function StorefrontView({
           setCart(parsed);
         }
       }
+      const savedV = localStorage.getItem(storageVariantKey);
+      if (savedV) {
+        const parsedV = JSON.parse(savedV);
+        if (parsedV && typeof parsedV === "object" && !Array.isArray(parsedV)) {
+          setCartVariants(parsedV);
+        }
+      }
     } catch (e) {
       console.warn("Could not load cart:", e);
     } finally {
       setCartLoaded(true);
     }
-  }, [storageCartKey]);
+  }, [storageCartKey, storageVariantKey]);
 
-  // Save cart to store-specific localStorage
+  // Save cart & variants to store-specific localStorage
   useEffect(() => {
     if (!cartLoaded || typeof window === "undefined") return;
     try {
       localStorage.setItem(storageCartKey, JSON.stringify(cart));
+      localStorage.setItem(storageVariantKey, JSON.stringify(cartVariants));
     } catch (e) {
       console.warn("Could not save cart:", e);
     }
-  }, [cart, cartLoaded, storageCartKey]);
+  }, [cart, cartVariants, cartLoaded, storageCartKey, storageVariantKey]);
 
   // Categories list
   const categories = useMemo(() => {
@@ -141,7 +152,7 @@ export default function StorefrontView({
     return products.filter((p) => p.is_active !== false).slice(0, 3);
   }, [products]);
 
-  // Active, non-sold-out cart entries
+  // Active, non-sold-out cart entries with variant pricing resolved
   const validCartEntries = useMemo(() => {
     return Object.entries(cart)
       .map(([pId, qty]) => {
@@ -150,10 +161,24 @@ export default function StorefrontView({
         const prod = products.find(
           (p) => p.id === pId && p.is_active !== false && !p.is_sold_out
         );
-        return prod ? { product: prod, qty: numericQty } : null;
+        if (!prod) return null;
+        const selectedVariant = cartVariants[pId];
+        let unitPrice = prod.price;
+        if (selectedVariant && prod.variants && prod.variants.length > 0) {
+          const match = prod.variants.find((v) => v.name === selectedVariant);
+          if (match && match.in_stock !== false) {
+            unitPrice = match.price;
+          }
+        }
+        return { product: prod, qty: numericQty, unitPrice, selectedVariant };
       })
-      .filter(Boolean) as Array<{ product: Product; qty: number }>;
-  }, [cart, products]);
+      .filter(Boolean) as Array<{
+        product: Product;
+        qty: number;
+        unitPrice: number;
+        selectedVariant?: string;
+      }>;
+  }, [cart, cartVariants, products]);
 
   // Cart Computations
   const cartItemCount = useMemo(() => {
@@ -161,7 +186,7 @@ export default function StorefrontView({
   }, [validCartEntries]);
 
   const subtotal = useMemo(() => {
-    return validCartEntries.reduce((sum, entry) => sum + entry.product.price * entry.qty, 0);
+    return validCartEntries.reduce((sum, entry) => sum + entry.unitPrice * entry.qty, 0);
   }, [validCartEntries]);
 
   // Delivery fee: Free for orders >= 1000 INR, else 60 INR
@@ -172,10 +197,28 @@ export default function StorefrontView({
 
   const finalTotal = subtotal + deliveryFee;
 
-  const addToCart = (productId: string, e?: React.MouseEvent) => {
+  const addToCart = (productId: string, e?: React.MouseEvent, explicitVariantName?: string) => {
     e?.stopPropagation();
     const prod = products.find((p) => p.id === productId);
     if (!prod || prod.is_active === false || prod.is_sold_out) return;
+
+    if (
+      !explicitVariantName &&
+      Array.isArray(prod.variants) &&
+      prod.variants.length > 0 &&
+      !(Number(cart[productId]) > 0)
+    ) {
+      setOptionPickerProduct(prod);
+      return;
+    }
+
+    if (explicitVariantName) {
+      setCartVariants((prev) => ({
+        ...prev,
+        [productId]: explicitVariantName,
+      }));
+    }
+
     setCart((prev) => {
       const current = Number(prev[productId]) || 0;
       const maxStock = prod.stock_quantity > 0 ? prod.stock_quantity : Infinity;
@@ -763,7 +806,7 @@ export default function StorefrontView({
                       </span>
                       {prod.variants && prod.variants.length > 0 && (
                         <span className="text-[9px] font-bold text-zinc-600 bg-zinc-100 px-1.5 py-0.2 rounded border border-zinc-200">
-                          {prod.variants.length} Sizes
+                          {prod.variants.length} Options
                         </span>
                       )}
                     </div>
@@ -1007,7 +1050,7 @@ export default function StorefrontView({
                     <p className="text-xs text-zinc-500">Explore products from {store.name} and add them here.</p>
                   </div>
                 ) : (
-                  validCartEntries.map(({ product: prod, qty }) => (
+                  validCartEntries.map(({ product: prod, qty, unitPrice, selectedVariant }) => (
                       <div
                         key={prod.id}
                         className="flex items-center gap-3 p-3 rounded-xl bg-zinc-50 border border-zinc-100"
@@ -1028,11 +1071,16 @@ export default function StorefrontView({
                           <h5 className="font-semibold text-xs text-zinc-900 truncate">
                             {prod.name}
                           </h5>
+                          {selectedVariant && (
+                            <span className="inline-block text-[10px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200 mt-0.5">
+                              {selectedVariant}
+                            </span>
+                          )}
                           <p className="text-xs font-bold text-zinc-800 mt-0.5">
-                            {formatINR(prod.price * qty)}
+                            {formatINR(unitPrice * qty)}
                           </p>
                           <span className="text-[10px] text-zinc-400">
-                            {formatINR(prod.price)} each
+                            {formatINR(unitPrice)} each
                           </span>
                         </div>
 
@@ -1116,6 +1164,81 @@ export default function StorefrontView({
                   )}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 10. QUICK OPTION PICKER MODAL (when adding a product with options from grid) */}
+      {optionPickerProduct && optionPickerProduct.variants && optionPickerProduct.variants.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          onClick={() => setOptionPickerProduct(null)}
+        >
+          <div
+            className="bg-white rounded-3xl border border-zinc-200 shadow-2xl max-w-md w-full p-5 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full">
+                  {optionPickerProduct.variants[0]?.groupLabel || "Select Option"}
+                </span>
+                <h4 className="font-bold text-base text-zinc-950 mt-1">
+                  {optionPickerProduct.name}
+                </h4>
+                <p className="text-xs text-zinc-500">
+                  Choose an option to add to your bag
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOptionPickerProduct(null)}
+                className="p-1.5 rounded-full hover:bg-zinc-100 text-zinc-400 hover:text-zinc-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {optionPickerProduct.variants.map((v) => {
+                const outOfStock = v.in_stock === false;
+                return (
+                  <button
+                    key={v.id || v.name}
+                    type="button"
+                    disabled={outOfStock}
+                    onClick={() => {
+                      addToCart(optionPickerProduct.id, undefined, v.name);
+                      setOptionPickerProduct(null);
+                    }}
+                    className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all ${
+                      outOfStock
+                        ? "bg-zinc-50 border-zinc-200 opacity-55 cursor-not-allowed"
+                        : "bg-white border-zinc-200 hover:border-purple-500 hover:bg-purple-50/40"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-sm text-zinc-950 block">{v.name}</span>
+                      {v.description && (
+                        <span className="text-xs text-zinc-500 block mt-0.5">
+                          {v.description}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`text-xs font-extrabold px-3 py-1.5 rounded-xl shrink-0 ${
+                        outOfStock
+                          ? "bg-zinc-200 text-zinc-500"
+                          : "text-white"
+                      }`}
+                      style={!outOfStock ? { backgroundColor: primaryColor } : undefined}
+                    >
+                      {outOfStock ? "Out of Stock" : `+ ${formatINR(v.price)}`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
